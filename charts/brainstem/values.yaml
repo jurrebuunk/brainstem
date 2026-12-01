@@ -302,6 +302,46 @@ ingress:
   #  - secretName: brainstem-tls
   #    hosts: [brainstem.example.com]
 
+auth:
+  # Single sign-on through OpenID Connect (Keycloak, Authentik, ...),
+  # next to or instead of local passwords. See docs/web-ui.md.
+  oidc:
+    enabled: false
+    # The realm or provider URL; its /.well-known/openid-configuration
+    # is read. Example: https://auth.example.com/realms/main
+    issuer: ""
+    clientId: brainstem
+    # The client secret, from a Secret you create.
+    clientSecret:
+      existingSecret: ""
+      existingSecretKey: client-secret
+    # Default: https://<first ingress host>/api/auth/oidc/callback
+    redirectUri: ""
+    # Where the provider sends people after signing out. Default: the
+    # app's root.
+    postLogoutRedirectUri: ""
+    scopes: "openid profile email"
+    # The ID token claim (dot path) whose values grant Brainstem roles,
+    # e.g. roles, groups or resource_access.brainstem.roles.
+    rolesClaim: roles
+    usernameClaim: preferred_username
+    # Claim value -> Brainstem role name (or a list of names). A person
+    # with no mapped value can't sign in. Roles are synced on every
+    # sign-in.
+    roleMapping: {}
+    #   brainstem-admin: Administrator
+    #   brainstem-operator: Operator
+    #   brainstem-viewer: Viewer
+    # Button text: "Sign in with <label>".
+    label: SSO
+    # Password sign-in next to SSO. false: SSO only (no first-run
+    # setup; the first administrator signs in through SSO).
+    localLogin: true
+    # API egress to the provider when networkPolicy is enabled.
+    egress:
+      - ports:
+          - { port: 443, protocol: TCP }
+
 networkPolicy:
   # Default-deny for Brainstem pods with the traffic they need allowed.
   enabled: false

@@ -408,6 +408,7 @@ function useAuth() {
   const [user, setUser] = useState(null);
   const [csrfToken, setCsrfToken] = useState(null);
   const [setupRequired, setSetupRequired] = useState(false);
+  const [methods, setMethods] = useState({ localLogin: true, oidc: { enabled: false } });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -439,6 +440,7 @@ function useAuth() {
     try {
       const status = await fetch("/api/auth/status", { credentials: "include" }).then(response => response.json());
       setSetupRequired(status.setupRequired === true);
+      setMethods({ localLogin: status.localLogin !== false, oidc: status.oidc ?? { enabled: false } });
       if (!status.setupRequired) {
         const me = await fetch("/api/auth/me", { credentials: "include" });
         if (me.ok) {
@@ -485,15 +487,19 @@ function useAuth() {
   }, []);
 
   const logout = useCallback(async () => {
+    let logoutUrl = null;
     try {
-      await apiFetch("/api/auth/logout", { method: "POST" });
+      const body = await apiFetch("/api/auth/logout", { method: "POST" }).then(response => response.json());
+      logoutUrl = body.logoutUrl ?? null;
     }
     catch {}
     setUser(null);
     setCsrfToken(null);
+    // An SSO session also ends at the identity provider.
+    if (logoutUrl) window.location.assign(logoutUrl);
   }, [apiFetch]);
 
-  return { user, csrfToken, setupRequired, loading, error, apiFetch, login, logout, refresh };
+  return { user, csrfToken, setupRequired, methods, loading, error, apiFetch, login, logout, refresh };
 }
 
 function hasPermission(user, permission) {
@@ -523,10 +529,35 @@ function BackendUnavailable({ auth }) {
   );
 }
 
+const authErrors = {
+  no_access: "Your account has no Brainstem role. Ask an administrator for access.",
+  disabled: "Your Brainstem account is disabled.",
+  denied: "Sign-in was cancelled.",
+  expired: "The sign-in took too long or was already used. Try again.",
+  failed: "Single sign-on failed. Try again, or ask an administrator to check the API log."
+};
+
+// ?authError=<code> from the single sign-on callback, read once.
+function takeAuthError() {
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get("authError");
+  if (!code) return "";
+  params.delete("authError");
+  const query = params.toString();
+  window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  return authErrors[code] ?? authErrors.failed;
+}
+
+function ssoLoginHref() {
+  const returnTo = `${window.location.pathname}${window.location.search}`;
+  return `/api/auth/oidc/login?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
 function LoginPage({ auth }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [notice, setNotice] = useState(auth.error ?? "");
+  const [notice, setNotice] = useState(() => takeAuthError() || auth.error || "");
+  const { oidc, localLogin } = auth.methods;
 
   const submit = async event => {
     event.preventDefault();
@@ -543,11 +574,20 @@ function LoginPage({ auth }) {
     <AuthShell title="Sign in">
       <p>Sign in to manage Brainstem.</p>
       {notice && <div className="notice notice-error">{notice}</div>}
-      <form className="auth-form" onSubmit={submit}>
-        <label>Username<input value={username} onChange={event => setUsername(event.target.value)} autoComplete="username" required /></label>
-        <label>Password<input value={password} onChange={event => setPassword(event.target.value)} type="password" autoComplete="current-password" required /></label>
-        <button type="submit">Login</button>
-      </form>
+      {oidc.enabled && (
+        <a className="auth-primary-button auth-sso-button" href={ssoLoginHref()}>
+          <span className="fw-icon" aria-hidden="true">login</span>
+          Sign in with {oidc.label}
+        </a>
+      )}
+      {oidc.enabled && localLogin && <div className="auth-divider"><span>or with a local account</span></div>}
+      {localLogin && (
+        <form className={oidc.enabled ? "auth-form is-secondary" : "auth-form"} onSubmit={submit}>
+          <label>Username<input value={username} onChange={event => setUsername(event.target.value)} autoComplete="username" required /></label>
+          <label>Password<input value={password} onChange={event => setPassword(event.target.value)} type="password" autoComplete="current-password" required /></label>
+          <button type="submit">Login</button>
+        </form>
+      )}
     </AuthShell>
   );
 }
@@ -560,7 +600,7 @@ function FirstRunOnboarding({ auth }) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [notice, setNotice] = useState(auth.error ?? "");
+  const [notice, setNotice] = useState(() => takeAuthError() || auth.error || "");
   const passwordChecks = useMemo(() => evaluatePassword(password, username), [password, username]);
   const secureContext = typeof window === "undefined" || window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
   const usernameOk = /^[a-zA-Z0-9_.@-]{3,80}$/.test(username);
@@ -600,6 +640,15 @@ function FirstRunOnboarding({ auth }) {
             <li className={secureContext ? "ok" : "warn"}><span className="fw-icon" aria-hidden="true">{secureContext ? "shield" : "warning"}</span>{secureContext ? "This setup page is running in a secure local/HTTPS context." : "Use HTTPS or localhost before entering credentials."}</li>
           </ul>
           <button type="button" onClick={() => setStep(1)}>Continue</button>
+          {auth.methods.oidc.enabled && (
+            <>
+              <div className="auth-divider"><span>or skip the local administrator</span></div>
+              <a className="secondary-button auth-sso-button" href={ssoLoginHref()}>
+                <span className="fw-icon" aria-hidden="true">login</span>
+                Sign in with {auth.methods.oidc.label}
+              </a>
+            </>
+          )}
         </div>
       )}
       {step === 1 && (
@@ -1553,7 +1602,8 @@ function UsersSettings({ auth }) {
     try {
       await auth.apiFetch(`/api/users/${user.id}`, {
         method: "PUT",
-        body: JSON.stringify({
+        // SSO accounts take their username and roles from the provider.
+        body: JSON.stringify(user.sso ? { active } : {
           username: user.username,
           name: user.name,
           active,
@@ -1585,7 +1635,9 @@ function UsersSettings({ auth }) {
       <div className="admin-header">
         <div>
           <h2>Users</h2>
-          <p>Create local accounts and assign roles. Authorization is enforced by the backend.</p>
+          <p>{auth.methods.oidc.enabled
+            ? `Local accounts are made here. ${auth.methods.oidc.label} accounts appear on their first sign-in and get their roles from ${auth.methods.oidc.label}.`
+            : "Create local accounts and assign roles. Authorization is enforced by the backend."}</p>
         </div>
         <div className="admin-summary" aria-label="User summary">
           <span><strong>{users.length}</strong> total</span>
@@ -1623,7 +1675,7 @@ function UsersSettings({ auth }) {
               <thead><tr><th>User</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody>{users.map(user => (
                 <tr key={user.id}>
-                  <td><strong>{user.username}</strong><span>{user.name || "No display name"}</span></td>
+                  <td><strong>{user.username}</strong><span>{user.name || "No display name"}</span>{user.sso && <span className="sso-badge" title={`Signs in with ${auth.methods.oidc.label ?? "SSO"}; roles come from there`}>{auth.methods.oidc.enabled ? auth.methods.oidc.label : "SSO"}</span>}</td>
                   <td><div className="badge-row">{user.roles.map(role => <span className="role-badge" key={role.id}>{role.name}</span>)}</div></td>
                   <td><span className={user.active ? "status-pill active" : "status-pill"}>{user.active ? "Active" : "Disabled"}</span></td>
                   <td>

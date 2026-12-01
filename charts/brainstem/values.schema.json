@@ -779,6 +779,79 @@
       },
       "additionalProperties": false
     },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "oidc": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "issuer": {
+              "type": "string"
+            },
+            "clientId": {
+              "type": "string"
+            },
+            "clientSecret": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "existingSecret": {
+                  "type": "string"
+                },
+                "existingSecretKey": {
+                  "type": "string"
+                }
+              }
+            },
+            "redirectUri": {
+              "type": "string"
+            },
+            "postLogoutRedirectUri": {
+              "type": "string"
+            },
+            "scopes": {
+              "type": "string"
+            },
+            "rolesClaim": {
+              "type": "string"
+            },
+            "usernameClaim": {
+              "type": "string"
+            },
+            "roleMapping": {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            "label": {
+              "type": "string"
+            },
+            "localLogin": {
+              "type": "boolean"
+            },
+            "egress": {
+              "type": "array"
+            }
+          }
+        }
+      }
+    },
     "networkPolicy": {
       "type": "object",
       "properties": {

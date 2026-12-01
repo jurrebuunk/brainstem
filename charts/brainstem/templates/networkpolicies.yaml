@@ -78,6 +78,10 @@ spec:
   egress:
     {{- include "brainstem.np.dns" . | nindent 4 }}
     {{- include "brainstem.np.postgres" . | nindent 4 }}
+    {{- if .Values.auth.oidc.enabled }}
+    # Single sign-on: discovery, keys and the token endpoint.
+    {{- toYaml .Values.auth.oidc.egress | nindent 4 }}
+    {{- end }}
     {{- with $np.extraEgress }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

@@ -15,6 +15,7 @@ import {
   sendNoContent
 } from "./http-utils.mjs";
 import { createMaintenanceScheduler, DEFAULT_MAINTENANCE_INTERVAL_MS } from "./maintenance.mjs";
+import { createOidcClient, mappedRoleNames, normalizeOidcConfig } from "./oidc.mjs";
 import { DELIVERY_STATUSES, JOB_STATES, createPipelineAdmin, createPipelineStorage } from "../queue/index.mjs";
 import { PERMISSIONS } from "./permissions.mjs";
 import { createSseHub } from "./sse.mjs";
@@ -35,6 +36,10 @@ const INPUT_PRUNE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 8;
+// A started SSO sign-in must come back within this time.
+const OIDC_STATE_TTL_MS = 10 * 60 * 1000;
+// SSO sign-ins one address may start per login window.
+const OIDC_MAX_STARTS = 60;
 const SESSION_COOKIE = "brainstem_session";
 const CSRF_COOKIE = "brainstem_csrf";
 
@@ -68,8 +73,13 @@ export function createBackendApiServer({
   ),
   // Prometheus registry for GET /metrics (null: off). The API adds
   // the cluster-wide queue, core and input gauges.
-  metrics = metricsEnabled() ? defaultRegistry() : null
+  metrics = metricsEnabled() ? defaultRegistry() : null,
+  // Single sign-on (src/backend/oidc.mjs): normalizeOidcConfig() output.
+  oidc = normalizeOidcConfig(),
+  oidcFetch = globalThis.fetch
 } = {}) {
+  const oidcClient = oidc?.enabled ? createOidcClient(oidc, { fetchImpl: oidcFetch }) : null;
+  const localLogin = !oidcClient || oidc.localLogin !== false;
   const configStore = createConfigStore(configPath);
   const proxies = createTrustedProxies(trustedProxies);
   let sse = null;
@@ -119,7 +129,8 @@ export function createBackendApiServer({
         "telemetry.prune": ({ now }) => telemetryStore.prune({ now }),
         "auth.prune": async ({ now }) => ({
           sessions: await authStore.pruneExpiredSessions({ now }),
-          loginAttempts: await authStore.pruneLoginAttempts({ now, windowMs: LOGIN_WINDOW_MS })
+          loginAttempts: await authStore.pruneLoginAttempts({ now, windowMs: LOGIN_WINDOW_MS }),
+          oidcStates: await authStore.pruneOidcStates({ now })
         }),
         "cores.prune": async ({ now }) => ({
           cores: await coreRegistry.prune({ olderThanMs: CORE_PRUNE_AFTER_MS, now: new Date(now).getTime() })
@@ -185,7 +196,7 @@ export function createBackendApiServer({
         sendJson(response, {
           ok: true,
           role: "brainstem-backend",
-          setupRequired: await authStore.setupRequired(),
+          setupRequired: await setupRequired(),
           events: events.length,
           persistedEvents: await telemetryStore.eventCount(),
           statsDb: telemetryStore.path
@@ -195,14 +206,43 @@ export function createBackendApiServer({
 
       if (url.pathname === "/api/auth/status" && request.method === "GET") {
         sendJson(response, {
-          setupRequired: await authStore.setupRequired(),
+          setupRequired: await setupRequired(),
           authenticated: Boolean(await currentSession(request)),
+          localLogin,
+          oidc: oidcClient ? { enabled: true, label: oidc.label } : { enabled: false },
           permissions: PERMISSIONS
         });
         return;
       }
 
+      /*
+       * Single sign-on. login sends the browser to the provider;
+       * callback finishes there and redirects into the app, with
+       * ?authError=<code> when sign-in was refused.
+       */
+      if (url.pathname === "/api/auth/oidc/login" && request.method === "GET") {
+        if (!oidcClient) throw httpError(404, "Single sign-on is not configured");
+        await rateLimit(request, "oidc", OIDC_MAX_STARTS);
+        const start = await oidcClient.startLogin();
+        await authStore.createOidcState({
+          state: start.state,
+          nonce: start.nonce,
+          codeVerifier: start.codeVerifier,
+          returnTo: safeReturnTo(url.searchParams.get("returnTo")),
+          ttlMs: OIDC_STATE_TTL_MS
+        });
+        redirect(response, start.url);
+        return;
+      }
+
+      if (url.pathname === "/api/auth/oidc/callback" && request.method === "GET") {
+        if (!oidcClient) throw httpError(404, "Single sign-on is not configured");
+        await finishOidcLogin(request, response, url);
+        return;
+      }
+
       if (url.pathname === "/api/auth/setup" && request.method === "POST") {
+        if (!localLogin) throw httpError(403, "Password sign-in is disabled; sign in through single sign-on");
         await rateLimitLogin(request);
         const body = await readJsonBody(request, {}, { maxBodyBytes });
         const user = await authStore.createInitialAdmin(body);
@@ -213,6 +253,7 @@ export function createBackendApiServer({
       }
 
       if (url.pathname === "/api/auth/login" && request.method === "POST") {
+        if (!localLogin) throw httpError(403, "Password sign-in is disabled; sign in through single sign-on");
         await rateLimitLogin(request);
         const body = await readJsonBody(request, {}, { maxBodyBytes });
         const user = await authStore.verifyLogin(body);
@@ -246,7 +287,12 @@ export function createBackendApiServer({
       if (url.pathname === "/api/auth/logout" && request.method === "POST") {
         await authStore.revokeSession(session.token);
         clearSessionCookies(response, { secure: cookieSecure });
-        sendJson(response, { ok: true });
+        // SSO sessions also end at the provider: the UI goes there next.
+        let logoutUrl = null;
+        if (oidcClient && session.idToken) {
+          logoutUrl = await oidcClient.logoutUrl({ idToken: session.idToken }).catch(() => null);
+        }
+        sendJson(response, { ok: true, logoutUrl });
         return;
       }
 
@@ -533,6 +579,63 @@ export function createBackendApiServer({
     if (count > LOGIN_MAX_ATTEMPTS) throw httpError(429, "Too many login attempts");
   }
 
+  async function rateLimit(request, scope, max) {
+    const count = await authStore.registerLoginAttempt(`${scope}:${loginKey(request)}`, { windowMs: LOGIN_WINDOW_MS });
+    if (count > max) throw httpError(429, "Too many sign-in attempts");
+  }
+
+  // With password sign-in off the first administrator comes from SSO.
+  async function setupRequired() {
+    return localLogin && await authStore.setupRequired();
+  }
+
+  async function finishOidcLogin(request, response, url) {
+    const fail = code => redirect(response, `/?authError=${code}`);
+    const pending = await authStore.consumeOidcState(url.searchParams.get("state"));
+    if (!pending) return fail("expired");
+    if (url.searchParams.get("error")) {
+      return fail(url.searchParams.get("error") === "access_denied" ? "denied" : "failed");
+    }
+    const code = url.searchParams.get("code");
+    if (!code) return fail("failed");
+
+    // Failed exchanges count toward the login limit, like bad passwords.
+    await rateLimitLogin(request);
+    let login;
+    try {
+      login = await oidcClient.finishLogin({ code, codeVerifier: pending.codeVerifier, nonce: pending.nonce });
+    }
+    catch (error) {
+      console.error(`OIDC sign-in failed: ${error.message}`);
+      return fail("failed");
+    }
+
+    const { claims, idToken } = login;
+    const { values, roleNames } = mappedRoleNames(claims, oidc);
+    if (roleNames.length === 0) {
+      console.warn(`OIDC sign-in refused for ${claims[oidc.usernameClaim] ?? claims.sub}: no mapped value in claim '${oidc.rolesClaim}' (${values.join(", ") || "empty"})`);
+      return fail("no_access");
+    }
+
+    const { user, unknownRoles } = await authStore.upsertOidcUser({
+      issuer: claims.iss,
+      subject: claims.sub,
+      username: claims[oidc.usernameClaim] ?? claims.email ?? claims.sub,
+      name: claims.name ?? [claims.given_name, claims.family_name].filter(Boolean).join(" "),
+      roleNames
+    });
+    if (unknownRoles.length > 0) {
+      console.warn(`OIDC role mapping names roles that do not exist: ${unknownRoles.join(", ")}`);
+    }
+    if (!user.active) return fail("disabled");
+    if (user.roles.length === 0) return fail("no_access");
+
+    await authStore.resetLoginAttempts(loginKey(request));
+    const session = await authStore.createSession(user.id, { idToken });
+    setSessionCookies(response, session, { secure: cookieSecure });
+    redirect(response, pending.returnTo);
+  }
+
   const api = {
     host,
     port,
@@ -626,6 +729,7 @@ export function normalizeBackendApiConfig(config = {}, { repoRoot = process.cwd(
     configSource: resolveConfigSource({ config: { runtime: { configSource: config.configSource } } }),
     cookieSecure: config.cookieSecure ?? (process.env.BRAINSTEM_COOKIE_SECURE === "true"),
     trustedProxies: config.trustedProxies ?? process.env.BRAINSTEM_TRUSTED_PROXIES ?? DEFAULT_TRUSTED_PROXIES,
+    oidc: normalizeOidcConfig(config.oidc ?? {}),
     maintenanceIntervalMs: nonNegativeInteger(
       config.maintenanceIntervalMs ?? process.env.BRAINSTEM_MAINTENANCE_INTERVAL_MS,
       DEFAULT_MAINTENANCE_INTERVAL_MS
@@ -717,6 +821,26 @@ function normalizeIncomingEvent(value) {
 function machineAuthorized(request, token) {
   if (!token) return true;
   return request.headers.authorization === `Bearer ${token}`;
+}
+
+function redirect(response, location) {
+  response.writeHead(302, { location, "cache-control": "no-store" });
+  response.end();
+}
+
+/* Only same-origin paths in the app (not the API) to return to. */
+function safeReturnTo(value) {
+  const path = String(value ?? "/");
+  if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\") || path.startsWith("/api/") || path.length > 512) {
+    return "/";
+  }
+  try {
+    const url = new URL(path, "http://brainstem.invalid");
+    return url.origin === "http://brainstem.invalid" ? `${url.pathname}${url.search}` : "/";
+  }
+  catch {
+    return "/";
+  }
 }
 
 function requirePermission(user, permission) {

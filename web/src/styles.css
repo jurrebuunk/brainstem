@@ -2429,7 +2429,7 @@ pre,
 
 .admin-table th,
 .admin-table td {
-  padding: 12px 20px;
+  padding: 12px 16px;
   text-align: left;
   vertical-align: top;
 }
@@ -2454,6 +2454,20 @@ pre,
 .admin-table td:first-child span {
   color: var(--fw-muted);
   font-size: 12px;
+}
+
+.admin-table td:first-child .sso-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  margin-top: 6px;
+  border: 1px solid var(--fw-info-border);
+  border-radius: var(--fw-r-xs);
+  background: var(--fw-info-bg);
+  color: var(--fw-info);
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .roles-table td:nth-child(2) {
@@ -2674,6 +2688,50 @@ pre,
 .onboarding-panel > button {
   width: 100%;
   min-height: 44px;
+}
+
+/* Single sign-on first; the local form below it is secondary. */
+.auth-sso-button {
+  width: 100%;
+  min-height: 44px;
+  text-decoration: none !important;
+}
+
+.fw a.auth-primary-button {
+  color: var(--fw-on-accent);
+}
+
+.fw a.secondary-button {
+  color: var(--fw-heading);
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0;
+  color: var(--fw-muted);
+  font-size: 12px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--fw-border);
+}
+
+.auth-form.is-secondary button {
+  border-color: var(--fw-border-strong);
+  background: var(--fw-input);
+  color: var(--fw-heading);
+  font-weight: 500;
+}
+
+.auth-form.is-secondary button:not(:disabled):hover {
+  border-color: var(--fw-border-strong);
+  background: var(--fw-surface-2);
 }
 
 .auth-command {

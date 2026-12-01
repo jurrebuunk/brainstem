@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import argon2 from "argon2";
 import { sql } from "kysely";
 
@@ -13,6 +13,8 @@ import { DEFAULT_ROLES, normalizePermissions, PERMISSIONS } from "./permissions.
 const SESSION_BYTES = 32;
 const CSRF_BYTES = 24;
 const DEFAULT_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+// SSO accounts have no password; this never verifies as an argon2 hash.
+const NO_PASSWORD = "!sso";
 
 // Serializes every change that can add or remove an administrator,
 // across connections and replicas (Postgres advisory lock).
@@ -72,12 +74,12 @@ export async function createAuthStore({ database, sessionTtlMs = DEFAULT_SESSION
 
     async verifyLogin({ username, password }) {
       const user = await userByUsername(db, username);
-      if (!user || !user.active) return null;
+      if (!user || !user.active || user.oidc_subject) return null;
       const ok = await argon2.verify(user.password_hash, String(password ?? ""));
       return ok ? await userWithPermissions(db, user.id) : null;
     },
 
-    async createSession(userId) {
+    async createSession(userId, { idToken = null } = {}) {
       const token = randomToken(SESSION_BYTES);
       const csrfToken = randomToken(CSRF_BYTES);
       const expiresAt = new Date(Date.now() + sessionTtlMs).toISOString();
@@ -86,6 +88,7 @@ export async function createAuthStore({ database, sessionTtlMs = DEFAULT_SESSION
           token,
           user_id: userId,
           csrf_token: csrfToken,
+          id_token: idToken,
           expires_at: expiresAt,
           created_at: new Date().toISOString()
         })
@@ -96,7 +99,7 @@ export async function createAuthStore({ database, sessionTtlMs = DEFAULT_SESSION
     async getSession(token) {
       if (!token) return null;
       const row = await db.selectFrom("auth_sessions")
-        .select(["token", "user_id", "csrf_token", "expires_at"])
+        .select(["token", "user_id", "csrf_token", "id_token", "expires_at"])
         .where("token", "=", token)
         .where("revoked_at", "is", null)
         .where("expires_at", ">", new Date().toISOString())
@@ -107,6 +110,7 @@ export async function createAuthStore({ database, sessionTtlMs = DEFAULT_SESSION
       return {
         token: row.token,
         csrfToken: row.csrf_token,
+        idToken: row.id_token ?? null,
         expiresAt: row.expires_at,
         user
       };
@@ -162,6 +166,95 @@ export async function createAuthStore({ database, sessionTtlMs = DEFAULT_SESSION
       return Number(deleted.numDeletedRows ?? 0);
     },
 
+    /*
+     * SSO sign-in in flight (see src/backend/oidc.mjs). A state is
+     * consumed once: the delete decides, so two callbacks with the
+     * same state cannot both succeed.
+     */
+    async createOidcState({ state, nonce, codeVerifier, returnTo, ttlMs }) {
+      const now = new Date();
+      await db.insertInto("auth_oidc_states")
+        .values({
+          state,
+          nonce,
+          code_verifier: codeVerifier,
+          return_to: returnTo,
+          created_at: now.toISOString(),
+          expires_at: new Date(now.getTime() + ttlMs).toISOString()
+        })
+        .execute();
+    },
+
+    async consumeOidcState(state, { now = new Date() } = {}) {
+      if (!state) return null;
+      const row = await db.deleteFrom("auth_oidc_states")
+        .where("state", "=", String(state))
+        .returningAll()
+        .executeTakeFirst();
+      if (!row || row.expires_at <= now.toISOString()) return null;
+      return { nonce: row.nonce, codeVerifier: row.code_verifier, returnTo: row.return_to };
+    },
+
+    async pruneOidcStates({ now = new Date() } = {}) {
+      const deleted = await db.deleteFrom("auth_oidc_states")
+        .where("expires_at", "<=", now.toISOString())
+        .executeTakeFirst();
+      return Number(deleted.numDeletedRows ?? 0);
+    },
+
+    /*
+     * The account for an SSO identity: created on first sign-in, then
+     * kept in step with the provider. roleNames are Brainstem role
+     * names (unknown names are skipped); they replace the account's
+     * roles, so the provider decides what an SSO account may do.
+     * Returns { user, unknownRoles }.
+     */
+    async upsertOidcUser({ issuer, subject, username, name, roleNames }) {
+      const unknownRoles = [];
+      const id = await adminTransaction(async trx => {
+        const roleIds = [];
+        for (const roleName of roleNames ?? []) {
+          const role = await roleByName(trx, roleName);
+          if (role) roleIds.push(role.id);
+          else unknownRoles.push(roleName);
+        }
+
+        const now = new Date().toISOString();
+        const existing = await trx.selectFrom("auth_users")
+          .select(["id"])
+          .where("oidc_issuer", "=", issuer)
+          .where("oidc_subject", "=", subject)
+          .executeTakeFirst();
+
+        if (existing) {
+          await trx.updateTable("auth_users")
+            .set({ name: cleanName(name), updated_at: now })
+            .where("id", "=", existing.id)
+            .execute();
+          await setUserRoles(trx, existing.id, roleIds);
+          return existing.id;
+        }
+
+        const newId = randomUUID();
+        await trx.insertInto("auth_users")
+          .values({
+            id: newId,
+            username: await freeUsername(trx, username, subject),
+            name: cleanName(name),
+            password_hash: NO_PASSWORD,
+            active: 1,
+            oidc_issuer: issuer,
+            oidc_subject: subject,
+            created_at: now,
+            updated_at: now
+          })
+          .execute();
+        await setUserRoles(trx, newId, roleIds);
+        return newId;
+      });
+      return { user: await userWithPermissions(db, id), unknownRoles };
+    },
+
     async listUsers() {
       const rows = await db.selectFrom("auth_users").select("id").orderBy("username").execute();
       return await Promise.all(rows.map(row => userWithPermissions(db, row.id)));
@@ -181,6 +274,7 @@ export async function createAuthStore({ database, sessionTtlMs = DEFAULT_SESSION
     async updateUser(id, input) {
       const existing = await userWithPermissions(db, id);
       if (!existing) throw httpError(404, "User not found");
+      if (existing.sso) assertSsoUpdate(existing, input);
       const preview = normalizeUserInput(input, { requirePassword: false, current: existing });
       const passwordHash = preview.password ? await hashPassword(preview.password) : null;
 
@@ -399,6 +493,8 @@ function sanitizeUser(row, roles, permissions) {
     username: row.username,
     name: row.name ?? "",
     active: Number(row.active) === 1,
+    // Signs in through the OIDC provider, which also sets its roles.
+    sso: Boolean(row.oidc_subject),
     roles,
     permissions,
     createdAt: row.created_at,
@@ -448,6 +544,41 @@ async function adminCount(db, { excludingRoleId } = {}) {
 
 function adminCountExcludingRole(db, roleId) {
   return adminCount(db, { excludingRoleId: roleId });
+}
+
+/*
+ * SSO accounts take their username, password (none) and roles from
+ * the provider; Brainstem may only rename, disable or delete them.
+ */
+function assertSsoUpdate(existing, input) {
+  if (input.password) throw httpError(409, "SSO accounts have no password; they sign in through the identity provider");
+  if (input.username !== undefined && String(input.username).trim() !== existing.username) {
+    throw httpError(409, "The username of an SSO account comes from the identity provider");
+  }
+  if (input.roleIds) {
+    const current = existing.roles.map(role => role.id).sort().join(",");
+    const next = [...new Set(input.roleIds.map(String))].sort().join(",");
+    if (current !== next) throw httpError(409, "The roles of an SSO account come from the identity provider");
+  }
+}
+
+/* A unique, valid username for a new SSO account. */
+async function freeUsername(db, preferred, subject) {
+  let base = String(preferred ?? "").trim().replace(/[^a-zA-Z0-9_.@-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 72);
+  if (base.length < 3) base = `sso-${createHashHex(subject).slice(0, 8)}`;
+  for (let attempt = 1; attempt < 100; attempt += 1) {
+    const candidate = attempt === 1 ? base : `${base}-${attempt}`;
+    if (!await userByUsername(db, candidate)) return candidate;
+  }
+  return `${base.slice(0, 60)}-${randomToken(6)}`;
+}
+
+function createHashHex(value) {
+  return createHash("sha256").update(String(value)).digest("hex");
+}
+
+function cleanName(name) {
+  return String(name ?? "").trim().slice(0, 120);
 }
 
 function normalizeUserInput(input, { requirePassword, current } = {}) {

@@ -106,7 +106,9 @@ GET  /api/auth/status  setup/auth status
 POST /api/auth/setup   create the initial administrator; no default credentials exist
 POST /api/auth/login   create a persistent session
 GET  /api/auth/me      current user, roles, permissions, and CSRF token
-POST /api/auth/logout  revoke the current session
+POST /api/auth/logout  revoke the current session (and return the provider's sign-out URL for SSO sessions)
+GET  /api/auth/oidc/login     single sign-on: redirect to the identity provider (?returnTo=/path)
+GET  /api/auth/oidc/callback  single sign-on: the provider's redirect back; starts the session
 GET  /api/users        user management
 POST /api/users        create user
 PUT  /api/users/:id    update/enable/disable user
@@ -175,6 +177,105 @@ Backend routes enforce granular permissions server-side for event history/SSE, s
 ![Brainstem Roles settings](assets/brainstem-roles.png)
 
 `BRAINSTEM_API_TOKEN` remains available for machine telemetry ingestion at `POST /api/events`. If set, runtime/web proxy calls can pass it through `WEB_BACKEND_TOKEN`, but browser reads and admin actions use authenticated sessions.
+
+### Single sign-on (OpenID Connect)
+
+People can sign in with an identity provider such as Keycloak, next to or instead of local passwords. The login page then shows **Sign in with &lt;label&gt;**.
+
+How it works:
+
+- The API is a confidential OpenID Connect client. It uses the authorization code flow with PKCE (S256), `state` and `nonce`. A sign-in in flight is kept in the database, so any API replica can finish it.
+- The API exchanges the code itself and verifies the ID token: the signature against the provider's JWKS, plus `iss`, `aud`, `azp`, `exp`, `iat` and `nonce`. Access and refresh tokens are not kept. Brainstem starts its own session (the same cookies and CSRF as password sign-in).
+- **Access comes from roles.** The values of one ID token claim (`rolesClaim`, default `roles`) are mapped to Brainstem roles by `roleMapping`. A person without a mapped value is refused with "Your account has no Brainstem role".
+- The first sign-in creates the account. SSO accounts have no password and show an SSO badge under Settings → Users. Their roles are replaced on every sign-in, so the provider decides what they may do, and Brainstem refuses to edit them. An administrator can still disable or delete an SSO account.
+- A taken username (a local account with the same name) gets a suffix (`jurre-2`). Accounts are linked by the provider's `iss` and `sub`, never by name.
+- **Sign out** ends the Brainstem session and then the provider's (RP-initiated logout with `id_token_hint`).
+- `localLogin: false` turns password sign-in off. The login page then only offers SSO, first-run setup is skipped and the first administrator signs in through SSO. Keep it on (the default) if you want a local break-glass administrator for when the provider is down.
+
+Configure it under `runtime.api.oidc`, or with `BRAINSTEM_OIDC_*` environment variables for what the file leaves out:
+
+```js
+runtime: {
+  api: {
+    oidc: {
+      issuer: "https://auth.example.com/realms/main",          // BRAINSTEM_OIDC_ISSUER
+      clientId: "brainstem",                                    // BRAINSTEM_OIDC_CLIENT_ID
+      clientSecretEnv: "BRAINSTEM_OIDC_CLIENT_SECRET",          // or clientSecret
+      redirectUri: "https://brainstem.example.com/api/auth/oidc/callback", // BRAINSTEM_OIDC_REDIRECT_URI
+      // postLogoutRedirectUri: default the app's root           // BRAINSTEM_OIDC_POST_LOGOUT_REDIRECT_URI
+      // scopes: "openid profile email",                         // BRAINSTEM_OIDC_SCOPES
+      rolesClaim: "roles",                                      // BRAINSTEM_OIDC_ROLES_CLAIM (dot path)
+      // usernameClaim: "preferred_username",                    // BRAINSTEM_OIDC_USERNAME_CLAIM
+      roleMapping: {                                            // BRAINSTEM_OIDC_ROLE_MAPPING
+        "brainstem-admin": "Administrator",                     //   "a=Administrator,b=Viewer" or JSON
+        "brainstem-operator": "Operator",
+        "brainstem-viewer": "Viewer"
+      },
+      label: "SSO",                                             // BRAINSTEM_OIDC_LABEL
+      localLogin: true                                          // BRAINSTEM_OIDC_LOCAL_LOGIN
+    }
+  }
+}
+```
+
+SSO is on when `issuer` and `clientId` are set (`enabled: false` turns it off). The API refuses to start when the redirect URI, the client secret or the role mapping is missing. Mapped role names must exist: the built-in Administrator, Operator and Viewer, or a custom role. A name that doesn't exist is skipped and logged. `rolesClaim` is a dot path, so `groups` (group membership) or `resource_access.brainstem.roles` (Keycloak client roles in their default place) work too.
+
+The redirect URI is the Web UI's address plus `/api/auth/oidc/callback`; the Web UI proxies it to the API like every `/api` path. Serve Brainstem over HTTPS with `BRAINSTEM_COOKIE_SECURE=true`.
+
+#### Keycloak
+
+One confidential client with client roles, granted to groups, and a mapper that puts the client roles in the ID token as `roles`. As a realm import (or keycloak-config-cli) fragment:
+
+```yaml
+groups:
+  - name: admins
+    clientRoles:
+      brainstem: [brainstem-admin]
+  - name: family
+    clientRoles:
+      brainstem: [brainstem-viewer]
+roles:
+  client:
+    brainstem:
+      - name: brainstem-admin
+        description: Administrator in Brainstem
+      - name: brainstem-operator
+        description: Operator in Brainstem
+      - name: brainstem-viewer
+        description: Viewer in Brainstem
+clients:
+  - clientId: brainstem
+    name: Brainstem
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:BRAINSTEM_CLIENT_SECRET)
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    rootUrl: https://brainstem.example.com
+    redirectUris:
+      - https://brainstem.example.com/api/auth/oidc/callback
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://brainstem.example.com/
+    defaultClientScopes: [basic, profile, email]
+    protocolMappers:
+      - name: roles
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-client-role-mapper
+        config:
+          usermodel.clientRoleMapping.clientId: brainstem
+          claim.name: roles
+          jsonType.label: String
+          multivalued: "true"
+          id.token.claim: "true"
+          access.token.claim: "false"
+          userinfo.token.claim: "false"
+```
+
+Brainstem then uses issuer `https://<keycloak>/realms/<realm>` and maps `brainstem-admin=Administrator,brainstem-operator=Operator,brainstem-viewer=Viewer`. To use group membership directly instead, add an `oidc-group-membership-mapper` with `claim.name: groups` and set `rolesClaim: groups` with group names as the mapping keys (`/admins` with `full.path: "true"`).
+
+When sign-in fails, the login page says why (cancelled, expired, no role, disabled). The API log names the cause, for example a claim with no mapped value or an ID token that fails verification.
 
 ## HTTP JSON output
 
