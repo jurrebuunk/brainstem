@@ -36,6 +36,22 @@ tests:
           path: spec.template.spec.initContainers[1].name
           value: config-import
 
+  - it: selects the model directory from an image volume
+    template: templates/single.yaml
+    set:
+      models.mount: imageVolume
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: models
+            mountPath: /models
+            subPath: models
+            readOnly: true
+
   - it: keeps the data volume on uninstall
     template: templates/single.yaml
     documentSelector:

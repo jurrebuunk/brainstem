@@ -1,23 +1,13 @@
 {{- if and (eq .Values.mode "cluster") (eq .Values.config.source "database") (ne .Values.config.import "never") }}
 {{- if not (has .Values.config.import (list "onInstall" "always")) }}{{ fail "config.import must be onInstall, always or never" }}{{ end }}
-{{- $hook := not .Values.cnpg.enabled }}
 apiVersion: batch/v1
 kind: Job
 metadata:
-  {{- if $hook }}
-  name: {{ include "brainstem.fullname" . }}-config-import
-  {{- else }}
+  # A regular Job, not a post-install hook: cores need the active config
+  # to become ready, and Helm --wait must not block the config import.
   name: {{ include "brainstem.fullname" . }}-config-import-{{ .Release.Revision }}
-  {{- end }}
   labels:
     {{- include "brainstem.componentLabels" (dict "root" . "component" "config-import") | nindent 4 }}
-  {{- if $hook }}
-  annotations:
-    # After the ConfigMap exists; cores wait for an active version.
-    helm.sh/hook: post-install,post-upgrade
-    helm.sh/hook-weight: "0"
-    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
-  {{- end }}
 spec:
   backoffLimit: {{ .Values.migrations.backoffLimit }}
   activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}

@@ -120,6 +120,14 @@ tests:
               reference: ghcr.io/jurrebuunk/brainstem-models:laya-0.1.1
               pullPolicy: IfNotPresent
 
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: models
+            mountPath: /models
+            subPath: models
+            readOnly: true
+
   - it: scales decide and deliver groups with KEDA on queue depth and age
     template: templates/cores.yaml
     set:
@@ -246,15 +254,19 @@ tests:
             name: RELEASE-NAME-brainstem-pg-app
             key: uri
 
-  - it: seeds the config store only while it is empty
+  - it: seeds the config before cores become ready without a post-install hook
     template: templates/config-import-job.yaml
+    release:
+      revision: 3
     asserts:
       - contains:
           path: spec.template.spec.containers[0].command
           content: --if-empty
       - equal:
-          path: metadata.annotations["helm.sh/hook"]
-          value: post-install,post-upgrade
+          path: metadata.name
+          value: RELEASE-NAME-brainstem-config-import-3
+      - notExists:
+          path: metadata.annotations
 
   - it: imports nothing in file mode
     template: templates/config-import-job.yaml
@@ -290,3 +302,9 @@ tests:
       - equal:
           path: spec.template.spec.initContainers[0].resources.limits.memory
           value: 2Gi
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: models
+            mountPath: /models
+            readOnly: true

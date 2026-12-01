@@ -237,6 +237,10 @@ Environment shared by Brainstem containers.
 {{- if .Values.models.enabled }}
 - name: models
   mountPath: {{ .Values.models.path }}
+  {{- if eq .Values.models.mount "imageVolume" }}
+  # Image volumes expose the image rootfs; the bundle is in /models.
+  subPath: models
+  {{- end }}
   readOnly: true
 {{- end }}
 {{- end }}
