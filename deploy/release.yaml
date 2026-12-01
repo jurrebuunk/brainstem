@@ -25,8 +25,33 @@ spec:
       chart: brainstem
       version: 2.2.0
       sourceRef: { kind: HelmRepository, name: brainstem }
-  install: { remediation: { retries: 3 } }
+  install:
+    # Chart 2.2.0 seeds config in a post-install hook, but cores need it
+    # before becoming ready. Let that hook run; upgrades still wait.
+    disableWait: true
+    remediation: { retries: 3 }
   upgrade: { remediation: { retries: 3 } }
+  # Chart 2.2.0 mounts the whole model image filesystem, not /models.
+  # Keep the zero-copy image volume, selecting its model directory.
+  postRenderers:
+    - kustomize:
+        patches:
+          - target: { kind: Deployment, name: brainstem-core-all }
+            patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: brainstem-core-all
+              spec:
+                template:
+                  spec:
+                    containers:
+                      - name: core
+                        volumeMounts:
+                          - name: models
+                            mountPath: /models
+                            subPath: models
+                            readOnly: true
   values:
     mode: cluster
     config:
