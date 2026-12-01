@@ -122,9 +122,11 @@ jobs:
       - name: Load the image and pre-pull the model
         run: |
           kind load docker-image brainstem:ci --name brainstem
+          # The node pulls the (public, multi-arch) models image itself:
+          # `kind load` of a pulled multi-arch image fails with Docker's
+          # containerd image store (ctr import --all-platforms).
           models=$(yq '.models.image.repository + ":" + .models.image.tag' "$CHART/values.yaml")
-          docker pull "$models"
-          kind load docker-image "$models" --name brainstem
+          docker exec brainstem-control-plane crictl pull "$models"
 
       - name: Install CloudNativePG and KEDA
         run: |
