@@ -36,6 +36,19 @@ is the product; Flux never fetches it.
   `brainstem.buunk.org` is a private hostname route on the tunnel
   `hgd1-internal`, with no public DNS record.
 
+## Chart 2.2.0 workarounds
+
+`release.yaml` allows 60 minutes for cold image pulls and gives the migration
+Job the same deadline. It also works around two chart bugs fixed in source:
+
+- Initial install disables Helm's readiness wait so the post-install config
+  import can run before cores become ready. Upgrades still wait for readiness.
+- A post-render patch adds `subPath: models` to the core's image-volume mount:
+  the image root filesystem contains the bundle under `/models`.
+
+Remove those two workarounds after upgrading to a published chart containing
+both fixes (regular config-import Jobs and the image-volume subpath).
+
 ## Change it
 
 - **Upgrade:** bump `spec.chart.spec.version` in `release.yaml` after a release.
