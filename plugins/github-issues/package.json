@@ -1,6 +1,6 @@
 {
   "name": "@brainstem-dev/plugin-github-issues",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "Brainstem input plugin: Turn new and updated GitHub issues into observations.",
   "type": "module",
   "main": "index.mjs",

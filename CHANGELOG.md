@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.2.0 — 2026-12-01
+
+Single sign-on through OpenID Connect, and a Web UI on the flatwork-saas design system.
+
+Upgrading:
+
+- Migration `0006_oidc` adds `auth_users.oidc_issuer`/`oidc_subject`, `auth_sessions.id_token` and `auth_oidc_states`. `brainstem migrate` (or the chart's migrate job) applies it; `role all` and the standalone API migrate on start as before.
+- Nothing changes until SSO is configured: password sign-in, first-run setup and existing accounts work as in 2.1.
+
+Changes:
+
+- **Single sign-on (OIDC):** sign in with Keycloak or another OpenID provider ([Web UI: Single sign-on](docs/web-ui.md#single-sign-on-openid-connect)). The API is a confidential client (code flow, PKCE, state and nonce in the database) and verifies the ID token itself. One claim (`rolesClaim`, default `roles`) is mapped to Brainstem roles (`roleMapping`): that is how Keycloak groups and client roles grant access. Accounts are created on first sign-in, their roles are synced on every sign-in, and signing out also ends the provider session. `localLogin: false` makes SSO the only way in. Configure it under `runtime.api.oidc` or with `BRAINSTEM_OIDC_*`.
+- **Helm chart:** `auth.oidc` (client secret from an existing Secret, the redirect URI from the ingress host unless set, API egress to the provider under `networkPolicy`).
+- **Web UI restyle:** the Web UI uses [flatwork-saas](https://github.com/jurrebuunk/flatwork-ui) (`@flatwork-ui/react`): Geist and IBM Plex Mono, Material Symbols Rounded, flatwork's colours, 1px borders instead of shadows, and its buttons, fields, badges, tables and alerts. Brainstem's pink stays the accent, muted to match. The config editor and the flow graph follow the light/dark switch live.
+- The Web UI's `/api` proxy passes redirects to the browser instead of following them.
+
 ## 2.1.1 — 2026-11-03
 
 The first release published to npm by CI, through npm trusted publishing and with provenance. 2.1.0 was published by hand to create the packages. Nothing changes for users.
