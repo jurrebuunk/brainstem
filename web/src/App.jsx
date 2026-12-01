@@ -3,7 +3,8 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { EditorState } from "@codemirror/state";
 import { javascript } from "@codemirror/lang-javascript";
-import { oneDark } from "@codemirror/theme-one-dark";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
 import { basicSetup, EditorView } from "codemirror";
 import {
   Background,
@@ -44,14 +45,14 @@ const defaultMetrics = [
 ];
 
 const metricColors = [
-  "--brainstem",
-  "--input-active",
-  "--destination-active",
-  "--danger",
-  "--warning",
-  "--brainstem-active",
-  "--success",
-  "--muted-2"
+  "--fw-accent",
+  "--fw-info",
+  "--fw-success",
+  "--fw-warning",
+  "--fw-error",
+  "--bs-violet",
+  "--fw-muted",
+  "--fw-heading"
 ];
 
 const statsRanges = [
@@ -61,29 +62,52 @@ const statsRanges = [
   [6 * 60 * 60 * 1000, "6h"]
 ];
 
-const lightEditorTheme = EditorView.theme({
+// Flatwork editor theme. Colours are CSS variables, so it follows the
+// light/dark switch without rebuilding the editor.
+const editorTheme = EditorView.theme({
   "&": {
-    backgroundColor: "#ffffff",
-    color: "#0f172a"
+    backgroundColor: "var(--fw-input)",
+    color: "var(--fw-heading)"
   },
   ".cm-content": {
-    caretColor: "#be185d"
+    caretColor: "var(--fw-accent)"
   },
   ".cm-gutters": {
-    backgroundColor: "#f8fafc",
-    color: "#64748b",
-    borderRightColor: "#e2e8f0"
+    backgroundColor: "var(--fw-surface)",
+    color: "var(--fw-muted)",
+    borderRightColor: "var(--fw-border)"
   },
   ".cm-activeLine, .cm-activeLineGutter": {
-    backgroundColor: "#fce7f3"
+    backgroundColor: "var(--fw-surface-2)"
   },
   "&.cm-focused .cm-cursor": {
-    borderLeftColor: "#be185d"
+    borderLeftColor: "var(--fw-accent)"
   },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
-    backgroundColor: "rgba(219, 39, 119, 0.18)"
+    backgroundColor: "var(--fw-mark)"
+  },
+  ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {
+    backgroundColor: "var(--fw-mark)",
+    outline: "1px solid var(--fw-border-strong)"
+  },
+  ".cm-tooltip, .cm-panels": {
+    backgroundColor: "var(--fw-surface)",
+    border: "1px solid var(--fw-border-strong)",
+    color: "var(--fw-text)"
   }
-}, { dark: false });
+});
+
+const editorHighlight = syntaxHighlighting(HighlightStyle.define([
+  { tag: [tags.keyword, tags.controlKeyword, tags.moduleKeyword, tags.operatorKeyword], color: "var(--fw-accent)" },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: "var(--fw-success)" },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: "var(--fw-warning)" },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: "var(--fw-info)" },
+  { tag: [tags.propertyName, tags.definition(tags.variableName)], color: "var(--fw-heading)" },
+  { tag: [tags.typeName, tags.className], color: "var(--fw-info)" },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: "var(--fw-muted)", fontStyle: "italic" },
+  { tag: [tags.punctuation, tags.bracket, tags.operator], color: "var(--fw-text)" },
+  { tag: tags.invalid, color: "var(--fw-error)" }
+]));
 
 
 export default function App() {
@@ -570,10 +594,10 @@ function FirstRunOnboarding({ auth }) {
         <div className="onboarding-panel">
           <p className="onboarding-lede">No administrator exists yet. Create the first local administrator before Brainstem exposes telemetry, config, or user management.</p>
           <ul className="security-list">
-            <li><span className="material-symbols-outlined" aria-hidden="true">lock</span>No default credentials are created.</li>
-            <li><span className="material-symbols-outlined" aria-hidden="true">key</span>Passwords are hashed with Argon2id.</li>
-            <li><span className="material-symbols-outlined" aria-hidden="true">verified_user</span>Admin sessions use HttpOnly cookies, SameSite, and CSRF protection.</li>
-            <li className={secureContext ? "ok" : "warn"}><span className="material-symbols-outlined" aria-hidden="true">{secureContext ? "shield" : "warning"}</span>{secureContext ? "This setup page is running in a secure local/HTTPS context." : "Use HTTPS or localhost before entering credentials."}</li>
+            <li><span className="fw-icon" aria-hidden="true">lock</span>No default credentials are created.</li>
+            <li><span className="fw-icon" aria-hidden="true">key</span>Passwords are hashed with Argon2id.</li>
+            <li><span className="fw-icon" aria-hidden="true">verified_user</span>Admin sessions use HttpOnly cookies, SameSite, and CSRF protection.</li>
+            <li className={secureContext ? "ok" : "warn"}><span className="fw-icon" aria-hidden="true">{secureContext ? "shield" : "warning"}</span>{secureContext ? "This setup page is running in a secure local/HTTPS context." : "Use HTTPS or localhost before entering credentials."}</li>
           </ul>
           <button type="button" onClick={() => setStep(1)}>Continue</button>
         </div>
@@ -614,7 +638,7 @@ function PasswordChecklist({ checks }) {
     <ul className="password-checklist">
       {checks.map(check => (
         <li key={check.label} className={check.ok ? "ok" : ""}>
-          <span className="material-symbols-outlined" aria-hidden="true">{check.ok ? "check_circle" : "radio_button_unchecked"}</span>
+          <span className="fw-icon" aria-hidden="true">{check.ok ? "check_circle" : "radio_button_unchecked"}</span>
           {check.label}
         </li>
       ))}
@@ -667,7 +691,7 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, width, setWidth, user
         onClick={() => setCollapsed(!collapsed)}
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
       >
-        <span className="material-symbols-outlined" aria-hidden="true">
+        <span className="fw-icon" aria-hidden="true">
           {collapsed ? "chevron_right" : "chevron_left"}
         </span>
       </button>
@@ -683,7 +707,7 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, width, setWidth, user
             onClick={() => setPage(item.id)}
             title={item.label}
           >
-            <span className="material-symbols-outlined" aria-hidden="true">{item.icon}</span>
+            <span className="fw-icon" aria-hidden="true">{item.icon}</span>
             {!collapsed && item.label}
           </button>
         ))}
@@ -697,7 +721,7 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, width, setWidth, user
             </div>
           )}
           <button onClick={onLogout} title="Logout" aria-label="Logout">
-            <span className="material-symbols-outlined" aria-hidden="true">logout</span>
+            <span className="fw-icon" aria-hidden="true">logout</span>
             {!collapsed && "Logout"}
           </button>
         </div>
@@ -742,7 +766,7 @@ function FlowPage({ nodes, edges, cores = [], structure, graphError, onNodesChan
         minZoom={0.25}
         maxZoom={1.4}
       >
-        <Background color="var(--bg-grid)" gap={22} size={1} />
+        <Background color="var(--bs-grid)" gap={22} size={1} />
         <Controls onInteractiveChange={setInteractive} />
       </ReactFlow>
     </div>
@@ -760,10 +784,10 @@ function CoresPanel({ cores }) {
   return (
     <aside className={`cores-panel${open ? " is-open" : ""}`} aria-label="Cores">
       <button className="cores-panel-toggle" onClick={() => setOpen(value => !value)} aria-expanded={open}>
-        <span className="material-symbols-outlined" aria-hidden="true">memory</span>
+        <span className="fw-icon" aria-hidden="true">memory</span>
         <span>{cores.length} core{cores.length === 1 ? "" : "s"}</span>
         <span className="cores-panel-count">{running} running</span>
-        <span className="material-symbols-outlined" aria-hidden="true">{open ? "expand_less" : "expand_more"}</span>
+        <span className="fw-icon" aria-hidden="true">{open ? "expand_less" : "expand_more"}</span>
       </button>
       {open && (
         <ul className="cores-panel-list">
@@ -792,7 +816,7 @@ function CoresPanel({ cores }) {
 function FlowNotice({ title, message }) {
   return (
     <div className="flow-notice">
-      <span className="material-symbols-outlined" aria-hidden="true">info</span>
+      <span className="fw-icon" aria-hidden="true">info</span>
       <div>
         <strong>{title}</strong>
         <p>{message}</p>
@@ -976,7 +1000,7 @@ function StatsPage({ events, actualTheme, auth }) {
 
       <div className="metrics-toolbar">
         <label className="metric-search">
-          <span className="material-symbols-outlined" aria-hidden="true">search</span>
+          <span className="fw-icon" aria-hidden="true">search</span>
           <input
             value={query}
             onChange={event => setQuery(event.target.value)}
@@ -1119,9 +1143,9 @@ function UplotMetricChart({ rows, metrics, chartType, rangeMs, actualTheme }) {
     const height = 330;
     const css = getComputedStyle(document.documentElement);
     const token = name => css.getPropertyValue(name).trim();
-    const text = token("--muted");
-    const grid = token("--border");
-    const bg = token("--panel");
+    const text = token("--fw-muted");
+    const grid = token("--fw-border");
+    const bg = token("--fw-surface");
     const data = chartData.data;
 
     const plot = new uPlot({
@@ -1138,13 +1162,13 @@ function UplotMetricChart({ rows, metrics, chartType, rangeMs, actualTheme }) {
           stroke: text,
           grid: { stroke: grid, width: 1 },
           ticks: { stroke: grid },
-          font: '11px "Inter", sans-serif'
+          font: '11px "IBM Plex Mono", monospace'
         },
         {
           stroke: text,
           grid: { stroke: grid, width: 1 },
           ticks: { stroke: grid },
-          font: '11px "Inter", sans-serif'
+          font: '11px "IBM Plex Mono", monospace'
         }
       ],
       series: [
@@ -1274,7 +1298,7 @@ function SettingsPage({ activeTab, setActiveTab, themePreference, actualTheme, s
               className={effectiveTab === tab.id ? "active" : ""}
               onClick={() => setActiveTab(tab.id)}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">{tab.icon}</span>
+              <span className="fw-icon" aria-hidden="true">{tab.icon}</span>
               {tab.label}
             </button>
           ))}
@@ -1313,7 +1337,7 @@ function AppearanceSettings({ themePreference, setThemePreference }) {
             role="radio"
             aria-checked={themePreference === value}
           >
-            <span className="material-symbols-outlined" aria-hidden="true">{icon}</span>
+            <span className="fw-icon" aria-hidden="true">{icon}</span>
             <strong>{label}</strong>
           </button>
         ))}
@@ -1463,7 +1487,6 @@ function ConfigSettings({ actualTheme, auth }) {
           key={`${actualTheme}-${config.source}-${readOnly}`}
           value={draft}
           onChange={setDraft}
-          theme={actualTheme}
           readOnly={readOnly}
         />
       )}
@@ -1585,7 +1608,7 @@ function UsersSettings({ auth }) {
             <label>Roles<select multiple value={draft.roleIds} onChange={event => setDraft({ ...draft, roleIds: [...event.target.selectedOptions].map(option => option.value) })}>
               {roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
             </select></label>
-            <button type="submit"><span className="material-symbols-outlined" aria-hidden="true">add</span>Create user</button>
+            <button type="submit"><span className="fw-icon" aria-hidden="true">add</span>Create user</button>
           </form>
         )}
         <section className="admin-list-card">
@@ -1696,7 +1719,7 @@ function RolesSettings({ auth }) {
                 </label>
               ))}
             </fieldset>
-            <button type="submit"><span className="material-symbols-outlined" aria-hidden="true">add</span>Create role</button>
+            <button type="submit"><span className="fw-icon" aria-hidden="true">add</span>Create role</button>
           </form>
         )}
         <section className="admin-list-card">
@@ -1722,7 +1745,7 @@ function formatPermission(permission) {
   return permission.split(":").map(part => part.replace(/-/g, " ")).map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" · ");
 }
 
-function CodeEditor({ value, onChange, theme, readOnly = false }) {
+function CodeEditor({ value, onChange, readOnly = false }) {
   const containerRef = useRef(null);
   const viewRef = useRef(null);
   const onChangeRef = useRef(onChange);
@@ -1739,7 +1762,8 @@ function CodeEditor({ value, onChange, theme, readOnly = false }) {
       extensions: [
         basicSetup,
         javascript({ jsx: true }),
-        theme === "light" ? lightEditorTheme : oneDark,
+        editorTheme,
+        editorHighlight,
         EditorView.lineWrapping,
         EditorState.readOnly.of(readOnly),
         EditorView.editable.of(!readOnly),
