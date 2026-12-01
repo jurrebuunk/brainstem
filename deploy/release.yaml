@@ -43,6 +43,10 @@ spec:
               metadata:
                 name: brainstem-core-all
               spec:
+                # There is room for one model, not a surge replica.
+                strategy:
+                  type: Recreate
+                  rollingUpdate: null
                 template:
                   spec:
                     containers:
@@ -69,16 +73,32 @@ spec:
     api:
       replicas: 2
       cookieSecure: true # TLS ends at Traefik / Cloudflare
+      affinity: &awayFromCore
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: { brainstem.io/role: core }
+              topologyKey: kubernetes.io/hostname
     web:
       replicas: 2
+      affinity: *awayFromCore
     cores:
       groups:
         - name: all
           queues: [poll, decide, deliver]
           replicas: 1
+          # Keep the model off control-plane nodes and reserve its full
+          # limit. API/web avoid its node, leaving room for node services.
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: node-role.kubernetes.io/control-plane
+                        operator: DoesNotExist
           resources:
-            requests: { cpu: 250m, memory: 1800Mi }
-            limits: { memory: 2560Mi }
+            requests: { cpu: 250m, memory: 2Gi }
+            limits: { memory: 2Gi }
     topologySpread:
       whenUnsatisfiable: ScheduleAnyway
     ingress:
