@@ -340,7 +340,7 @@ auth:
     # API egress to the provider when networkPolicy is enabled.
     egress:
       - ports:
-          - { port: 443, protocol: TCP }
+          - {port: 443, protocol: TCP}
 
 networkPolicy:
   # Default-deny for Brainstem pods with the traffic they need allowed.
