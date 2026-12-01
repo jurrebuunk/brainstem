@@ -24,8 +24,6 @@ spec:
   chart:
     spec:
       chart: brainstem
-      # TODO(remote-laya): the first chart with laya.remote (next minor
-      # after 2.2.0). Confirm the published version before merging.
       version: 2.3.0
       sourceRef: { kind: HelmRepository, name: brainstem }
   install: { remediation: { retries: 3 } }
