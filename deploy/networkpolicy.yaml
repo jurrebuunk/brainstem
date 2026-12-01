@@ -1,0 +1,24 @@
+# Egress defaults come from hgd1-k8s (components/egress/default). Ingress:
+# the namespace itself (web -> api, cores -> api, apps -> Postgres), the
+# internal Traefik (WARP), CNPG's operator and pod monitoring. Public
+# cloudflared can't reach anything here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ingress
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: traefik-internal }
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: cnpg-system }
+      ports: [{ port: 8000, protocol: TCP }]
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
