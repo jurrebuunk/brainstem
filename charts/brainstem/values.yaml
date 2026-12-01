@@ -124,6 +124,29 @@ models:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 2Gi}
 
+# Laya behind an HTTP endpoint instead of in the pod. Setting
+# laya.remote.url switches decide cores (and single mode) to remote
+# mode: no model image or volume, no BRAINSTEM_LAYA_MODEL_DIR and no
+# model memory (decide groups get cores.defaults.resourcesWithoutModel
+# unless a group sets resources; single uses single.resourcesWithoutModel).
+# The `models` section is then ignored.
+laya:
+  remote:
+    # e.g. https://ai.example.org (the /v1/... path is added).
+    url: ""
+    # decisions: Bifrost POST /v1/decisions (needs model).
+    # systemone: Jev / laya-serve POST /v1/systemone.
+    api: decisions
+    # e.g. typesafe/auto; optional for systemone.
+    model: ""
+    # Secret holding the API key (sent as a bearer token). Required.
+    existingSecret: ""
+    secretKey: api-key
+    # Long-context requests can take minutes on a CPU endpoint.
+    timeoutMs: 600000
+    # Evaluations in flight per pod (match decideConcurrency).
+    concurrency: 4
+
 api:
   replicas: 2
   port: 5174
@@ -181,7 +204,8 @@ web:
 # Core worker groups (cluster mode). Each becomes a Deployment
 # <release>-core-<name> running the given stages:
 #   poll     claim due inputs by lease and poll them
-#   decide   Laya decisions (loads the model: give it memory)
+#   decide   Laya decisions (loads the model: give it memory; not with
+#            laya.remote.url)
 #   deliver  destinations (slow external calls, retries)
 # Fields left out come from cores.defaults. Replace the list to split
 # stages, e.g.:
@@ -206,7 +230,7 @@ cores:
     resources:
       requests: {cpu: 250m, memory: 3Gi}
       limits: {memory: 3Gi}
-    # Groups without decide need far less.
+    # Groups without decide (or with laya.remote.url) need far less.
     resourcesWithoutModel:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {memory: 512Mi}
@@ -246,6 +270,10 @@ single:
   resources:
     requests: {cpu: 250m, memory: 3Gi}
     limits: {memory: 3Gi}
+  # Used instead of resources when laya.remote.url is set.
+  resourcesWithoutModel:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
   drainTimeoutMs: 25000
   terminationGracePeriodSeconds: 45
   # SQLite and the model cache live here (when not on Postgres).

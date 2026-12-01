@@ -84,7 +84,7 @@ Administrators can create, disable, and delete users; create and delete custom r
 - Converts source data into standardized observations.
 - Deduplicates source state with checkpoints.
 - Deduplicates semantic decisions with durable SQLite records.
-- Uses [Laya](https://github.com/receptron/laya) for bounded local decisions.
+- Uses [Laya](https://github.com/receptron/laya) for bounded local decisions, in the process or through a remote Laya endpoint ([Local or remote Laya](docs/configuration.md#local-or-remote-laya)).
 - Produces decision envelopes: `ignore`, `queue`, `dispatch`, or `escalate`.
 - Routes decisions by level, route, source, and type.
 - Sends matching decisions to destination plugins.

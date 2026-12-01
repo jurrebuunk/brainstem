@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { DEFAULT_LAYA_MODULE, LayaPool } from "./laya-pool.mjs";
+import { RemoteLaya, remoteLayaOptions } from "./laya-remote.mjs";
 import { createObservation } from "@brainstem-dev/sdk";
 
 import {
@@ -60,8 +61,10 @@ export class Brainstem {
      * With Laya in this thread one changed
      * observation uses it at a time; with a
      * worker pool (runtime.laya.workers) up to
-     * one per worker. Cached observations never
-     * wait here.
+     * one per worker; with a remote endpoint
+     * (runtime.laya.remote) up to
+     * remote.concurrency. Cached observations
+     * never wait here.
      */
     this.evaluations = new Set();
     this.evaluationWaiters = [];
@@ -97,7 +100,62 @@ export class Brainstem {
   }
 
 
+  /*
+   * The remote Laya endpoint
+   * (runtime.laya.remote or BRAINSTEM_LAYA_URL),
+   * or null to run the model in this process.
+   */
+  get layaRemote() {
+    return remoteLayaOptions(
+      this.config.runtime?.laya?.remote
+    );
+  }
+
+
+  /*
+   * What the loaded Laya depends on. A
+   * reconfigure that changes it reloads.
+   * Never contains the remote API key.
+   */
+  #layaLoadKey() {
+    const remote =
+      this.layaRemote;
+
+    if (remote) {
+      return JSON.stringify({ remote });
+    }
+
+    return JSON.stringify({
+      options:
+        layaLoadOptionsFromConfig(
+          this.config
+        ),
+      workers:
+        this.layaWorkers
+    });
+  }
+
+
   async #loadLaya() {
+    /*
+     * Remote mode: no model files, no
+     * download, no worker threads. workers,
+     * modelDir and download are ignored.
+     */
+    const remote =
+      this.layaRemote;
+
+    if (remote) {
+      this.laya =
+        await RemoteLaya.load(remote);
+
+      this.layaOptionsKey =
+        this.#layaLoadKey();
+      this.evaluationConcurrency =
+        this.laya.concurrency;
+      return;
+    }
+
     const options =
       layaLoadOptionsFromConfig(
         this.config
@@ -121,7 +179,7 @@ export class Brainstem {
     }
 
     this.layaOptionsKey =
-      JSON.stringify({ options, workers });
+      this.#layaLoadKey();
     this.evaluationConcurrency =
       Math.max(1, workers);
   }
@@ -131,7 +189,8 @@ export class Brainstem {
    * Apply a new config (hot reload). Policy and
    * questions take effect for the next
    * evaluation; the model is reloaded only when
-   * its load options or worker count changed.
+   * its load options, worker count or remote
+   * endpoint changed.
    * Call it while no observation is in flight.
    */
   async reconfigure(config) {
@@ -143,13 +202,10 @@ export class Brainstem {
 
     if (!this.laya) return;
 
-    const key =
-      JSON.stringify({
-        options: layaLoadOptionsFromConfig(this.config),
-        workers: this.layaWorkers
-      });
-
-    if (key === this.layaOptionsKey) return;
+    if (
+      this.#layaLoadKey() ===
+      this.layaOptionsKey
+    ) return;
 
     await Promise.allSettled([...this.evaluations]);
     await this.laya.close();
@@ -943,6 +999,7 @@ function layaLoadOptionsFromConfig(config) {
   delete options.tokenEnv;
   delete options.retry;
   delete options.workers;
+  delete options.remote;
 
   return options;
 }
@@ -955,6 +1012,25 @@ function cacheKeyOf(config) {
     laya:
       config.laya ?? {}
   };
+
+  /*
+   * A remote endpoint is another model: its
+   * decisions are not the local model's.
+   * The key and tuning (timeout, concurrency)
+   * do not change answers.
+   */
+  const remote =
+    remoteLayaOptions(
+      config.runtime?.laya?.remote
+    );
+
+  if (remote) {
+    content.backend = {
+      url: remote.url,
+      api: remote.api,
+      model: remote.model
+    };
+  }
 
   return createHash(
     "sha256"

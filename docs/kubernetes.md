@@ -80,7 +80,7 @@ With the [CloudNativePG](https://cloudnative-pg.io) operator installed, `cnpg.en
 | Stage | Work | Sizing |
 |---|---|---|
 | `poll` | claims due inputs by lease and polls them | small; scale for HA, or with `autoscaling.type: hpa` |
-| `decide` | Laya decisions | memory for the model (~1.5 GB plus about 0.5 GB per `decideConcurrency`) |
+| `decide` | Laya decisions | memory for the model (~1.5 GB plus about 0.5 GB per `decideConcurrency`), or little with [remote Laya](#remote-laya) |
 | `deliver` | destinations: slow external calls, retries | small; scale on backlog |
 
 The default is a single group, `all`, running every stage. That's fine for small setups. Split the stages when one becomes the bottleneck, or so that only some pods pay for the model's memory. Groups without `decide` get `cores.defaults.resourcesWithoutModel` unless they set `resources`.
@@ -107,6 +107,28 @@ Decide pods (and the single pod) mount the Laya model from the `brainstem-models
 
 `models.enabled: false` falls back to downloading about 1.9 GB per pod on first start.
 
+### Remote Laya
+
+Cores can also ask a Laya endpoint instead of running the model ([Local or remote Laya](configuration.md#local-or-remote-laya)). Decisions are the same; the pods carry no model:
+
+```yaml
+laya:
+  remote:
+    url: https://ai.example.org
+    api: decisions            # Bifrost /v1/decisions; or systemone (Jev / laya-serve)
+    model: typesafe/auto      # required for decisions
+    existingSecret: laya-api  # Secret with the API key
+    secretKey: api-key
+    timeoutMs: 600000
+    concurrency: 4
+```
+
+```sh
+kubectl create secret generic laya-api --from-literal=api-key=...
+```
+
+With `laya.remote.url` set, decide pods (and the single pod) get `BRAINSTEM_LAYA_URL`, `_API`, `_MODEL`, `_TIMEOUT_MS`, `_CONCURRENCY` and `BRAINSTEM_LAYA_API_KEY` from the Secret. They mount no model image, run no copy init container, have no `BRAINSTEM_LAYA_MODEL_DIR`, and get `cores.defaults.resourcesWithoutModel` (256 Mi request, 512 Mi limit) unless a group sets `resources`; single mode uses `single.resourcesWithoutModel`. The `models` section is ignored. Keep `decideConcurrency` (or the default of 4 decide jobs) in line with `laya.remote.concurrency`. With `networkPolicy.enabled`, `networkPolicy.coreEgress` must allow the endpoint (the default allows any).
+
 ## Config
 
 | `config.source` | Behaviour |
@@ -126,7 +148,7 @@ Cluster pods never migrate. A Job runs `brainstem migrate` first: a `pre-install
 
 ## Probes, drain and disruption
 
-- **Startup** `/startupz`: the schema is checked, plugins are loaded and, for decide pods, the model is loaded.
+- **Startup** `/startupz`: the schema is checked, plugins are loaded and, for decide pods, the model is loaded (with remote Laya, only its options are checked).
 - **Readiness** `/readyz`: the database is reachable and the pod is not draining.
 - **Liveness** `/livez`: the event loop is alive. It never touches the database, so a database outage doesn't restart pods.
 - On deletion a core sleeps `preStopSleepSeconds` (8), then drains on SIGTERM: it stops claiming, lets in-flight work finish for `drainTimeoutMs` (45 s), releases its leases and marks itself stopped. `terminationGracePeriodSeconds` (75) covers both.
@@ -198,6 +220,7 @@ The values the chart supports are documented in [`values.yaml`](../charts/brains
 | `cores.groups` | one group `all` | worker groups |
 | `cores.defaults.autoscaling` | off, KEDA | per group |
 | `models.mount` | `initContainer` | or `imageVolume` |
+| `laya.remote.url` / `.model` / `.existingSecret` | – | run decide cores against a Laya endpoint, see [Remote Laya](#remote-laya) |
 | `ingress.*` | off | routes to the Web UI, with SSE-friendly nginx annotations |
 | `auth.oidc.*` | off | single sign-on, see [Single sign-on](#single-sign-on) |
 | `networkPolicy.enabled` | `false` | default-deny policies |

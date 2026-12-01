@@ -112,15 +112,17 @@ spec:
               "BRAINSTEM_TRUSTED_PROXIES" .Values.api.trustedProxies
               "BRAINSTEM_COOKIE_SECURE" (include "brainstem.cookieSecure" .)
           }}
-          {{- if .Values.models.enabled }}
+          {{- if include "brainstem.localModel" . }}
           {{- $_ := set $extra "BRAINSTEM_LAYA_MODEL_DIR" .Values.models.path }}
           {{- end }}
+          {{- $resources := ternary .Values.single.resourcesWithoutModel .Values.single.resources (eq (include "brainstem.layaRemote" .) "true") }}
           env:
             - name: BRAINSTEM_CORE_ID
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
-            {{- include "brainstem.env" (dict "root" . "role" "all" "memory" (dig "limits" "memory" "" .Values.single.resources) "extra" (mergeOverwrite $extra .Values.single.env)) | nindent 12 }}
+            {{- include "brainstem.env" (dict "root" . "role" "all" "memory" (dig "limits" "memory" "" $resources) "extra" (mergeOverwrite $extra .Values.single.env)) | nindent 12 }}
+            {{- include "brainstem.layaRemoteEnv" . | nindent 12 }}
             - name: BRAINSTEM_API_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -155,7 +157,7 @@ spec:
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
-            {{- toYaml .Values.single.resources | nindent 12 }}
+            {{- toYaml $resources | nindent 12 }}
           volumeMounts:
             {{- include "brainstem.volumeMounts" . | nindent 12 }}
             - name: data

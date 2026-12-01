@@ -217,9 +217,44 @@ Environment shared by Brainstem containers.
 {{- end }}
 {{- end }}
 
+{{/* Laya runs behind an endpoint (laya.remote.url): no model in the pod. */}}
+{{- define "brainstem.layaRemote" -}}
+{{- if .Values.laya.remote.url }}true{{ end }}
+{{- end }}
+
+{{/* The model image is mounted where Laya runs in the pod. */}}
+{{- define "brainstem.localModel" -}}
+{{- if and .Values.models.enabled (not (include "brainstem.layaRemote" .)) }}true{{ end }}
+{{- end }}
+
+{{/* BRAINSTEM_LAYA_* for remote Laya (root context). */}}
+{{- define "brainstem.layaRemoteEnv" -}}
+{{- with .Values.laya.remote }}
+{{- if .url }}
+- name: BRAINSTEM_LAYA_URL
+  value: {{ .url | quote }}
+- name: BRAINSTEM_LAYA_API
+  value: {{ .api | quote }}
+{{- if .model }}
+- name: BRAINSTEM_LAYA_MODEL
+  value: {{ .model | quote }}
+{{- end }}
+- name: BRAINSTEM_LAYA_TIMEOUT_MS
+  value: {{ .timeoutMs | toString | quote }}
+- name: BRAINSTEM_LAYA_CONCURRENCY
+  value: {{ .concurrency | toString | quote }}
+- name: BRAINSTEM_LAYA_API_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .existingSecret }}
+      key: {{ .secretKey }}
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{/* The model: volume, mount and init container (root context). */}}
 {{- define "brainstem.modelVolume" -}}
-{{- if .Values.models.enabled }}
+{{- if include "brainstem.localModel" . }}
 {{- if eq .Values.models.mount "imageVolume" }}
 - name: models
   image:
@@ -234,7 +269,7 @@ Environment shared by Brainstem containers.
 {{- end }}
 
 {{- define "brainstem.modelMount" -}}
-{{- if .Values.models.enabled }}
+{{- if include "brainstem.localModel" . }}
 - name: models
   mountPath: {{ .Values.models.path }}
   {{- if eq .Values.models.mount "imageVolume" }}
@@ -246,7 +281,7 @@ Environment shared by Brainstem containers.
 {{- end }}
 
 {{- define "brainstem.modelInitContainer" -}}
-{{- if and .Values.models.enabled (ne .Values.models.mount "imageVolume") }}
+{{- if and (include "brainstem.localModel" .) (ne .Values.models.mount "imageVolume") }}
 - name: models
   image: {{ include "brainstem.modelsImage" . }}
   imagePullPolicy: {{ .Values.models.image.pullPolicy }}
@@ -302,6 +337,19 @@ topologySpreadConstraints:
 {{- end }}
 {{- if not (has .Values.models.mount (list "initContainer" "imageVolume")) }}
 {{- fail "models.mount must be initContainer or imageVolume" }}
+{{- end }}
+{{- with .Values.laya.remote }}
+{{- if .url }}
+{{- if not (has .api (list "decisions" "systemone")) }}
+{{- fail "laya.remote.api must be decisions or systemone" }}
+{{- end }}
+{{- if and (eq .api "decisions") (not .model) }}
+{{- fail "laya.remote.model is required for laya.remote.api decisions" }}
+{{- end }}
+{{- if not .existingSecret }}
+{{- fail "laya.remote.existingSecret (a Secret with the API key) is required when laya.remote.url is set" }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 
