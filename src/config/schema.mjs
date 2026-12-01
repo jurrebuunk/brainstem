@@ -224,7 +224,21 @@ export const CONFIG_SCHEMA = {
             repo: { type: "string" },
             revision: { type: "string" },
             subfolder: { type: "string" },
-            tokenEnv: { type: "string" }
+            tokenEnv: { type: "string" },
+            // A Laya endpoint instead of the model in-process: a url
+            // selects it and workers, modelDir and download are ignored.
+            remote: {
+              type: "object",
+              properties: {
+                url: { type: "string", pattern: "^https?://" },
+                api: { enum: ["decisions", "systemone"] },
+                model: { type: "string", minLength: 1 },
+                apiKeyEnv: { type: "string", minLength: 1 },
+                timeoutMs: { type: "integer", minimum: 1 },
+                concurrency: { type: "integer", minimum: 1 }
+              },
+              additionalProperties: false
+            }
           }
         },
         records: { type: ["object", "boolean"] },

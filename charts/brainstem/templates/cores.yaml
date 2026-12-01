@@ -9,8 +9,9 @@
 {{- if not (has . (list "poll" "decide" "deliver")) }}{{ fail (printf "cores.groups %q: unknown queue %q (use poll, decide, deliver)" $group.name .) }}{{ end }}
 {{- end }}
 {{- $decides := has "decide" $group.queues }}
+{{- $remote := include "brainstem.layaRemote" $ }}
 {{- $resources := $group.resources }}
-{{- if and (not $decides) (not (hasKey $raw "resources")) }}{{ $resources = $group.resourcesWithoutModel }}{{ end }}
+{{- if and (or (not $decides) $remote) (not (hasKey $raw "resources")) }}{{ $resources = $group.resourcesWithoutModel }}{{ end }}
 {{- $component := printf "core-%s" $group.name }}
 {{- $name := printf "%s-%s" (include "brainstem.fullname" $) $component | trunc 63 | trimSuffix "-" }}
 {{- $selector := include "brainstem.componentSelector" (dict "root" $ "component" $component) }}
@@ -87,7 +88,7 @@ spec:
               "BRAINSTEM_SCHEMA_WAIT_MS" (toString (mul $.Values.migrations.schemaWaitSeconds 1000))
               "BRAINSTEM_TELEMETRY_URL" (printf "%s/api/events" (include "brainstem.apiUrl" $))
           }}
-          {{- if and $decides $.Values.models.enabled }}
+          {{- if and $decides (include "brainstem.localModel" $) }}
           {{- $_ := set $extra "BRAINSTEM_LAYA_MODEL_DIR" $.Values.models.path }}
           {{- end }}
           env:
@@ -97,6 +98,9 @@ spec:
                 fieldRef:
                   fieldPath: metadata.name
             {{- include "brainstem.env" (dict "root" $ "role" "core" "memory" (dig "limits" "memory" "" $resources) "extra" (mergeOverwrite $extra $group.env)) | nindent 12 }}
+            {{- if $decides }}
+            {{- include "brainstem.layaRemoteEnv" $ | nindent 12 }}
+            {{- end }}
             - name: BRAINSTEM_TELEMETRY_TOKEN
               valueFrom:
                 secretKeyRef:

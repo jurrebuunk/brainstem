@@ -122,6 +122,8 @@ On older clusters, copy it into an `emptyDir` with an init container (`cp -r /mo
 | `BRAINSTEM_CORE_ID` | `<host>:<pid>:<random>` | core id |
 | `BRAINSTEM_LAYA_WORKERS` | `0` (in-thread) | Laya worker threads |
 | `BRAINSTEM_LAYA_MODEL_DIR` | – | mounted model directory |
+| `BRAINSTEM_LAYA_URL` / `_API` / `_MODEL` / `_API_KEY` | – / `decisions` / – / – | [remote Laya](configuration.md#local-or-remote-laya) endpoint instead of a local model |
+| `BRAINSTEM_LAYA_TIMEOUT_MS` / `_CONCURRENCY` | `600000` / `4` | remote Laya request timeout and parallel evaluations |
 | `BRAINSTEM_CONFIG_CHECK_MS` | `30000` | fallback check for config changes |
 | `BRAINSTEM_DRAIN_DELAY_MS` | `0` | API: wait after failing readiness |
 | `BRAINSTEM_SCHEMA_WAIT_MS` | `0` | core/api: keep retrying an outdated schema or unreachable database this long instead of exiting |

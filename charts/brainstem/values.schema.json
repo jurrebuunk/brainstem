@@ -233,6 +233,46 @@
       },
       "additionalProperties": false
     },
+    "laya": {
+      "type": "object",
+      "properties": {
+        "remote": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "pattern": "^(https?://.+)?$"
+            },
+            "api": {
+              "enum": [
+                "decisions",
+                "systemone"
+              ]
+            },
+            "model": {
+              "type": "string"
+            },
+            "existingSecret": {
+              "type": "string"
+            },
+            "secretKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "timeoutMs": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "concurrency": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "api": {
       "type": "object",
       "properties": {
@@ -678,6 +718,9 @@
           "type": "integer"
         },
         "resources": {
+          "type": "object"
+        },
+        "resourcesWithoutModel": {
           "type": "object"
         },
         "drainTimeoutMs": {

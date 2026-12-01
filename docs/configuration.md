@@ -208,6 +208,44 @@ Give each destination entry a unique `id`. It is part of every delivery's idempo
 - `cacheDir`: where downloaded Laya model files are cached
 - `modelDir`: use a pre-downloaded model directory and skip network downloads (also `BRAINSTEM_LAYA_MODEL_DIR`, for example the mounted `brainstem-models` image)
 - `workers`: run Laya in this many worker threads (default 0: in the main thread). Changed observations are then evaluated in parallel, up to `workers` at a time, and never block the event loop. Each worker holds its own model session, so memory grows with it. `--decide-concurrency N` sets this and `queue.decide.concurrency` together.
+- `remote`: ask a Laya endpoint instead of running the model in the process (see below).
+
+### Local or remote Laya
+
+Brainstem runs Laya in one of two modes. Both ask the same questions and get answers in the same shape, so the policy, routing and decisions don't depend on the mode.
+
+- **Local** (default): the `@receptron/laya` model runs in the process (or in `workers` threads). It needs the model files (`modelDir`, the `brainstem-models` image, or a ~1.9 GB download) and about 1.5 GB of memory.
+- **Remote**: the core sends each question to an HTTP endpoint. It downloads and loads no model, so the process is stateless and small (a few hundred MB) and starts in seconds. Configuring a URL selects it; `workers`, `modelDir`, `cacheDir` and `download` are then ignored.
+
+```js
+runtime: {
+  laya: {
+    remote: {
+      url: "https://ai.example.org",   // the /v1/... path is added
+      api: "decisions",                // or "systemone"
+      model: "typesafe/auto",
+      apiKeyEnv: "BRAINSTEM_LAYA_API_KEY",
+      timeoutMs: 600000,
+      concurrency: 4
+    }
+  }
+}
+```
+
+| Option | Env override | Default | |
+|---|---|---|---|
+| `url` | `BRAINSTEM_LAYA_URL` | – | Endpoint base URL. Setting it selects remote mode. |
+| `api` | `BRAINSTEM_LAYA_API` | `decisions` | `decisions`: Bifrost's `POST /v1/decisions` (`{ model, state, questions }`, answers as `kind`/`value`). `systemone`: Jev / laya-serve `POST /v1/systemone` (answers in Laya's own shape). |
+| `model` | `BRAINSTEM_LAYA_MODEL` | – | Required for `decisions` (for example `typesafe/auto`). Sent to `systemone` only when set. |
+| `apiKeyEnv` | – | `BRAINSTEM_LAYA_API_KEY` | Name of the environment variable holding the API key, sent as `Authorization: Bearer`. `BRAINSTEM_LAYA_API_KEY` always wins when set. The key itself never goes in the config, and is never logged or put in errors. |
+| `timeoutMs` | `BRAINSTEM_LAYA_TIMEOUT_MS` | `600000` | Per request. Long-context questions can take minutes on a CPU endpoint. |
+| `concurrency` | `BRAINSTEM_LAYA_CONCURRENCY` | `4` | Changed observations evaluated in parallel per process. Keep `runtime.queue.decide.concurrency` (default 4) at least as high. |
+
+The environment variables win over the config, so a deployment can switch a stored config to remote mode without editing it.
+
+Starting a core checks the options (URL, API, model, key) and fails at once when one is missing, but makes no request: an endpoint that is down or rejects the key fails the first evaluation instead, with the HTTP status and the endpoint's message, and the decide queue retries it like any other failed job. A local model that can't load fails startup instead. Every answer is checked: a question without an answer, or with an answer of another type, fails the evaluation.
+
+Decisions made by a remote endpoint are cached separately from local ones: the decision cache key includes the remote `url`, `api` and `model` (not the key, timeout or concurrency), so switching backend or model re-evaluates observations once. A config reload that changes any remote option reconnects; switching between local and remote works on reload too.
 
 Graceful shutdown and input scheduling:
 
@@ -237,7 +275,7 @@ BRAINSTEM_CONFIG_SOURCE=database node brainstem.mjs
 - `brainstem config export` writes a version back as a config module (GitOps, backups).
 - `brainstem config import --if-empty` stores the file only while no version exists (seeding on first install).
 
-Hot reload covers inputs, destinations, policy, Laya questions and load options, `runtime.queue` (not `transport`), `inputs` (not `scheduling`), `handoff` and `shutdown`. The other settings need a restart.
+Hot reload covers inputs, destinations, policy, Laya questions and load options (including `runtime.laya.remote`), `runtime.queue` (not `transport`), `inputs` (not `scheduling`), `handoff` and `shutdown`. The other settings need a restart.
 
 ## Secrets
 
