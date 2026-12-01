@@ -5,6 +5,7 @@ import { createMigration as m0002 } from "./migrations/0002_pipeline.mjs";
 import { createMigration as m0003 } from "./migrations/0003_cores.mjs";
 import { createMigration as m0004 } from "./migrations/0004_node_stats.mjs";
 import { createMigration as m0005 } from "./migrations/0005_cluster.mjs";
+import { createMigration as m0006 } from "./migrations/0006_oidc.mjs";
 
 /*
  * Ordered list of migrations. Append new entries; never edit
@@ -16,7 +17,8 @@ const MIGRATIONS = [
   ["0002_pipeline", m0002],
   ["0003_cores", m0003],
   ["0004_node_stats", m0004],
-  ["0005_cluster", m0005]
+  ["0005_cluster", m0005],
+  ["0006_oidc", m0006]
 ];
 
 export const LATEST_MIGRATION = MIGRATIONS.at(-1)[0];

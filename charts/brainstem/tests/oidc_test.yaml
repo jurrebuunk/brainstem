@@ -1,0 +1,113 @@
+suite: single sign-on
+templates:
+  - templates/api.yaml
+  - templates/networkpolicies.yaml
+set:
+  database:
+    url: postgres://u:p@pg/brainstem
+  auth:
+    oidc:
+      enabled: true
+      issuer: https://auth.example.com/realms/main
+      clientSecret:
+        existingSecret: brainstem-oidc
+      roleMapping:
+        brainstem-admin: Administrator
+        brainstem-viewer: [Viewer]
+tests:
+  - it: gives the API the provider, the secret and the role mapping
+    template: templates/api.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      ingress:
+        enabled: true
+        hosts:
+          - host: brainstem.example.com
+            paths: [{ path: /, pathType: Prefix }]
+        tls:
+          - secretName: brainstem-tls
+            hosts: [brainstem.example.com]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BRAINSTEM_OIDC_ISSUER
+            value: https://auth.example.com/realms/main
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BRAINSTEM_OIDC_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef:
+                name: brainstem-oidc
+                key: client-secret
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BRAINSTEM_OIDC_REDIRECT_URI
+            value: https://brainstem.example.com/api/auth/oidc/callback
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BRAINSTEM_OIDC_ROLE_MAPPING
+            value: '{"brainstem-admin":"Administrator","brainstem-viewer":["Viewer"]}'
+
+  - it: uses an explicit redirect URI (TLS terminated in front of the ingress)
+    template: templates/api.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      auth:
+        oidc:
+          redirectUri: https://brainstem.example.com/api/auth/oidc/callback
+          localLogin: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BRAINSTEM_OIDC_REDIRECT_URI
+            value: https://brainstem.example.com/api/auth/oidc/callback
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BRAINSTEM_OIDC_LOCAL_LOGIN
+            value: "false"
+
+  - it: needs a redirect URI without an ingress
+    template: templates/api.yaml
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.oidc.redirectUri is required when the ingress is not enabled
+
+  - it: needs the client secret
+    template: templates/api.yaml
+    set:
+      auth:
+        oidc:
+          redirectUri: https://b.example.com/api/auth/oidc/callback
+          clientSecret:
+            existingSecret: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.oidc.clientSecret.existingSecret is required when auth.oidc.enabled
+
+  - it: lets the API reach the provider when network policies are on
+    template: templates/networkpolicies.yaml
+    documentSelector:
+      path: metadata.name
+      value: RELEASE-NAME-brainstem-api
+    set:
+      networkPolicy:
+        enabled: true
+      auth:
+        oidc:
+          redirectUri: https://b.example.com/api/auth/oidc/callback
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            ports:
+              - { port: 443, protocol: TCP }

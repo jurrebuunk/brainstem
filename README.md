@@ -21,7 +21,7 @@ Brainstem is designed to be:
 - **Local-first** — runs as a Node process with SQLite; no hosted control plane required.
 - **Headless by default** — the runtime owns polling, decisions, routing, checkpoints, records, and telemetry.
 - **Observable** — backend API persists event history, stats, live SSE, and raw envelopes.
-- **Secure enough to leave running** — first-run admin setup, Argon2id passwords, persistent sessions, CSRF protection, RBAC, and optional machine bearer tokens.
+- **Secure enough to leave running** — first-run admin setup, Argon2id passwords, single sign-on through OpenID Connect (Keycloak and others) with roles from the provider, persistent sessions, CSRF protection, RBAC, and optional machine bearer tokens.
 - **Plugin-shaped** — inputs observe the world; destinations notify, log, post, or start an agent runner.
 - **Simple to operate** — one repo, one image. A single node runs on SQLite with no extra infrastructure; when you need HA or more throughput, the same image scales out on Postgres alone (no broker), with a Helm chart for Kubernetes.
 

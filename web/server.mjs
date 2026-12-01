@@ -73,7 +73,9 @@ async function proxyBackend(request, response) {
     method: request.method,
     headers,
     body: request.method === "GET" || request.method === "HEAD" ? undefined : request,
-    duplex: "half"
+    duplex: "half",
+    // Pass redirects (single sign-on) through to the browser.
+    redirect: "manual"
   });
 
   const responseHeaders = Object.fromEntries(

@@ -157,6 +157,7 @@ runtime: {
     enabled: true,
     host: "127.0.0.1",
     port: 5174
+    // oidc: { issuer, clientId, ... }: single sign-on, see Web UI
   },
 
   telemetry: {

@@ -138,7 +138,7 @@ Cluster pods never migrate. A Job runs `brainstem migrate` first: a `pre-install
 - one ServiceAccount per role with no token mounted: Brainstem never calls the Kubernetes API;
 - `networkPolicy.enabled: true`: default-deny for Brainstem pods, with what they need allowed.
   - Web: from the ingress (`networkPolicy.webFrom`), to the API.
-  - API: from web, cores and Prometheus, to Postgres.
+  - API: from web, cores and Prometheus, to Postgres, and to the identity provider on 443 when `auth.oidc.enabled` (`auth.oidc.egress`).
   - Cores: from Prometheus, to Postgres, the API and anywhere (`networkPolicy.coreEgress`, inputs and destinations).
   - Jobs: to Postgres only.
   - Extra egress, such as an OTLP collector, goes in `networkPolicy.extraEgress`.
@@ -150,6 +150,36 @@ cosign verify ghcr.io/jurrebuunk/brainstem:v2.0.0 \
   --certificate-identity-regexp 'https://github.com/jurrebuunk/brainstem/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+## Single sign-on
+
+`auth.oidc` sets the API's `BRAINSTEM_OIDC_*` variables ([Web UI: Single sign-on](web-ui.md#single-sign-on-openid-connect)). The client secret comes from a Secret you create:
+
+```sh
+kubectl create secret generic brainstem-oidc --from-literal=client-secret=...
+```
+
+```yaml
+auth:
+  oidc:
+    enabled: true
+    issuer: https://auth.example.com/realms/main
+    clientId: brainstem
+    clientSecret:
+      existingSecret: brainstem-oidc
+    # Set it when TLS ends in front of the ingress (a tunnel, a load
+    # balancer); without it the chart uses the first ingress host, with
+    # https when ingress.tls is set.
+    redirectUri: https://brainstem.example.com/api/auth/oidc/callback
+    roleMapping:
+      brainstem-admin: Administrator
+      brainstem-operator: Operator
+      brainstem-viewer: Viewer
+    label: SSO
+    localLogin: true
+```
+
+Set `api.cookieSecure: true` too when TLS ends in front of the ingress.
 
 ## Observability
 
@@ -169,6 +199,7 @@ The values the chart supports are documented in [`values.yaml`](../charts/brains
 | `cores.defaults.autoscaling` | off, KEDA | per group |
 | `models.mount` | `initContainer` | or `imageVolume` |
 | `ingress.*` | off | routes to the Web UI, with SSE-friendly nginx annotations |
+| `auth.oidc.*` | off | single sign-on, see [Single sign-on](#single-sign-on) |
 | `networkPolicy.enabled` | `false` | default-deny policies |
 | `metrics.serviceMonitor/prometheusRule/grafanaDashboard.enabled` | `false` | Prometheus Operator and Grafana |
 | `tracing.endpoint` | – | OTLP/HTTP collector |

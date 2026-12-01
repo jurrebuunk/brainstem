@@ -57,6 +57,7 @@ spec:
                 secretKeyRef:
                   name: {{ include "brainstem.apiTokenSecretName" . }}
                   key: {{ include "brainstem.apiTokenSecretKey" . }}
+            {{- include "brainstem.oidcEnv" . | nindent 12 }}
           {{- with .Values.envFrom }}
           envFrom:
             {{- toYaml . | nindent 12 }}

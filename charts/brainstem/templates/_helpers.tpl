@@ -300,3 +300,55 @@ topologySpreadConstraints:
 {{- fail "models.mount must be initContainer or imageVolume" }}
 {{- end }}
 {{- end }}
+
+{{/*
+Single sign-on (auth.oidc) for the API container: BRAINSTEM_OIDC_*.
+*/}}
+{{- define "brainstem.oidcEnv" -}}
+{{- $oidc := .Values.auth.oidc -}}
+{{- if $oidc.enabled }}
+{{- if not $oidc.issuer }}{{ fail "auth.oidc.issuer is required when auth.oidc.enabled" }}{{ end }}
+{{- if not $oidc.clientSecret.existingSecret }}{{ fail "auth.oidc.clientSecret.existingSecret is required when auth.oidc.enabled" }}{{ end }}
+{{- if not $oidc.roleMapping }}{{ fail "auth.oidc.roleMapping must map at least one claim value to a Brainstem role" }}{{ end }}
+- name: BRAINSTEM_OIDC_ISSUER
+  value: {{ $oidc.issuer | quote }}
+- name: BRAINSTEM_OIDC_CLIENT_ID
+  value: {{ $oidc.clientId | quote }}
+- name: BRAINSTEM_OIDC_CLIENT_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ $oidc.clientSecret.existingSecret }}
+      key: {{ $oidc.clientSecret.existingSecretKey }}
+- name: BRAINSTEM_OIDC_REDIRECT_URI
+  value: {{ include "brainstem.oidcRedirectUri" . | quote }}
+{{- with $oidc.postLogoutRedirectUri }}
+- name: BRAINSTEM_OIDC_POST_LOGOUT_REDIRECT_URI
+  value: {{ . | quote }}
+{{- end }}
+- name: BRAINSTEM_OIDC_SCOPES
+  value: {{ $oidc.scopes | quote }}
+- name: BRAINSTEM_OIDC_ROLES_CLAIM
+  value: {{ $oidc.rolesClaim | quote }}
+- name: BRAINSTEM_OIDC_USERNAME_CLAIM
+  value: {{ $oidc.usernameClaim | quote }}
+- name: BRAINSTEM_OIDC_ROLE_MAPPING
+  value: {{ $oidc.roleMapping | toJson | quote }}
+- name: BRAINSTEM_OIDC_LABEL
+  value: {{ $oidc.label | quote }}
+- name: BRAINSTEM_OIDC_LOCAL_LOGIN
+  value: {{ $oidc.localLogin | toString | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+The OIDC callback: auth.oidc.redirectUri, else on the first ingress host.
+*/}}
+{{- define "brainstem.oidcRedirectUri" -}}
+{{- if .Values.auth.oidc.redirectUri }}{{ .Values.auth.oidc.redirectUri }}
+{{- else if and .Values.ingress.enabled .Values.ingress.hosts }}
+{{- $scheme := ternary "https" "http" (gt (len .Values.ingress.tls) 0) -}}
+{{ $scheme }}://{{ (index .Values.ingress.hosts 0).host }}/api/auth/oidc/callback
+{{- else }}
+{{- fail "auth.oidc.redirectUri is required when the ingress is not enabled" }}
+{{- end }}
+{{- end }}

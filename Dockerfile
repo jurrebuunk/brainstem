@@ -45,6 +45,11 @@ COPY docs ./docs
 COPY web/server.mjs web/package.json ./web/
 COPY --from=web /app/web/dist ./web/dist
 
+# Debian security fixes released after the node:24-slim image was built.
+RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
+  && rm -rf /var/lib/apt/lists/*
+
 # The runtime never uses npm or yarn: drop them (and their vulnerable bundled
 # dependencies) from the final image.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \

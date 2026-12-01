@@ -3,7 +3,8 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { EditorState } from "@codemirror/state";
 import { javascript } from "@codemirror/lang-javascript";
-import { oneDark } from "@codemirror/theme-one-dark";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
 import { basicSetup, EditorView } from "codemirror";
 import {
   Background,
@@ -44,14 +45,14 @@ const defaultMetrics = [
 ];
 
 const metricColors = [
-  "--brainstem",
-  "--input-active",
-  "--destination-active",
-  "--danger",
-  "--warning",
-  "--brainstem-active",
-  "--success",
-  "--muted-2"
+  "--fw-accent",
+  "--fw-info",
+  "--fw-success",
+  "--fw-warning",
+  "--fw-error",
+  "--bs-violet",
+  "--fw-muted",
+  "--fw-heading"
 ];
 
 const statsRanges = [
@@ -61,29 +62,52 @@ const statsRanges = [
   [6 * 60 * 60 * 1000, "6h"]
 ];
 
-const lightEditorTheme = EditorView.theme({
+// Flatwork editor theme. Colours are CSS variables, so it follows the
+// light/dark switch without rebuilding the editor.
+const editorTheme = EditorView.theme({
   "&": {
-    backgroundColor: "#ffffff",
-    color: "#0f172a"
+    backgroundColor: "var(--fw-input)",
+    color: "var(--fw-heading)"
   },
   ".cm-content": {
-    caretColor: "#be185d"
+    caretColor: "var(--fw-accent)"
   },
   ".cm-gutters": {
-    backgroundColor: "#f8fafc",
-    color: "#64748b",
-    borderRightColor: "#e2e8f0"
+    backgroundColor: "var(--fw-surface)",
+    color: "var(--fw-muted)",
+    borderRightColor: "var(--fw-border)"
   },
   ".cm-activeLine, .cm-activeLineGutter": {
-    backgroundColor: "#fce7f3"
+    backgroundColor: "var(--fw-surface-2)"
   },
   "&.cm-focused .cm-cursor": {
-    borderLeftColor: "#be185d"
+    borderLeftColor: "var(--fw-accent)"
   },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
-    backgroundColor: "rgba(219, 39, 119, 0.18)"
+    backgroundColor: "var(--fw-mark)"
+  },
+  ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {
+    backgroundColor: "var(--fw-mark)",
+    outline: "1px solid var(--fw-border-strong)"
+  },
+  ".cm-tooltip, .cm-panels": {
+    backgroundColor: "var(--fw-surface)",
+    border: "1px solid var(--fw-border-strong)",
+    color: "var(--fw-text)"
   }
-}, { dark: false });
+});
+
+const editorHighlight = syntaxHighlighting(HighlightStyle.define([
+  { tag: [tags.keyword, tags.controlKeyword, tags.moduleKeyword, tags.operatorKeyword], color: "var(--fw-accent)" },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: "var(--fw-success)" },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: "var(--fw-warning)" },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: "var(--fw-info)" },
+  { tag: [tags.propertyName, tags.definition(tags.variableName)], color: "var(--fw-heading)" },
+  { tag: [tags.typeName, tags.className], color: "var(--fw-info)" },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: "var(--fw-muted)", fontStyle: "italic" },
+  { tag: [tags.punctuation, tags.bracket, tags.operator], color: "var(--fw-text)" },
+  { tag: tags.invalid, color: "var(--fw-error)" }
+]));
 
 
 export default function App() {
@@ -384,6 +408,7 @@ function useAuth() {
   const [user, setUser] = useState(null);
   const [csrfToken, setCsrfToken] = useState(null);
   const [setupRequired, setSetupRequired] = useState(false);
+  const [methods, setMethods] = useState({ localLogin: true, oidc: { enabled: false } });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -415,6 +440,7 @@ function useAuth() {
     try {
       const status = await fetch("/api/auth/status", { credentials: "include" }).then(response => response.json());
       setSetupRequired(status.setupRequired === true);
+      setMethods({ localLogin: status.localLogin !== false, oidc: status.oidc ?? { enabled: false } });
       if (!status.setupRequired) {
         const me = await fetch("/api/auth/me", { credentials: "include" });
         if (me.ok) {
@@ -461,15 +487,19 @@ function useAuth() {
   }, []);
 
   const logout = useCallback(async () => {
+    let logoutUrl = null;
     try {
-      await apiFetch("/api/auth/logout", { method: "POST" });
+      const body = await apiFetch("/api/auth/logout", { method: "POST" }).then(response => response.json());
+      logoutUrl = body.logoutUrl ?? null;
     }
     catch {}
     setUser(null);
     setCsrfToken(null);
+    // An SSO session also ends at the identity provider.
+    if (logoutUrl) window.location.assign(logoutUrl);
   }, [apiFetch]);
 
-  return { user, csrfToken, setupRequired, loading, error, apiFetch, login, logout, refresh };
+  return { user, csrfToken, setupRequired, methods, loading, error, apiFetch, login, logout, refresh };
 }
 
 function hasPermission(user, permission) {
@@ -499,10 +529,35 @@ function BackendUnavailable({ auth }) {
   );
 }
 
+const authErrors = {
+  no_access: "Your account has no Brainstem role. Ask an administrator for access.",
+  disabled: "Your Brainstem account is disabled.",
+  denied: "Sign-in was cancelled.",
+  expired: "The sign-in took too long or was already used. Try again.",
+  failed: "Single sign-on failed. Try again, or ask an administrator to check the API log."
+};
+
+// ?authError=<code> from the single sign-on callback, read once.
+function takeAuthError() {
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get("authError");
+  if (!code) return "";
+  params.delete("authError");
+  const query = params.toString();
+  window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  return authErrors[code] ?? authErrors.failed;
+}
+
+function ssoLoginHref() {
+  const returnTo = `${window.location.pathname}${window.location.search}`;
+  return `/api/auth/oidc/login?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
 function LoginPage({ auth }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [notice, setNotice] = useState(auth.error ?? "");
+  const [notice, setNotice] = useState(() => takeAuthError() || auth.error || "");
+  const { oidc, localLogin } = auth.methods;
 
   const submit = async event => {
     event.preventDefault();
@@ -519,11 +574,20 @@ function LoginPage({ auth }) {
     <AuthShell title="Sign in">
       <p>Sign in to manage Brainstem.</p>
       {notice && <div className="notice notice-error">{notice}</div>}
-      <form className="auth-form" onSubmit={submit}>
-        <label>Username<input value={username} onChange={event => setUsername(event.target.value)} autoComplete="username" required /></label>
-        <label>Password<input value={password} onChange={event => setPassword(event.target.value)} type="password" autoComplete="current-password" required /></label>
-        <button type="submit">Login</button>
-      </form>
+      {oidc.enabled && (
+        <a className="auth-primary-button auth-sso-button" href={ssoLoginHref()}>
+          <span className="fw-icon" aria-hidden="true">login</span>
+          Sign in with {oidc.label}
+        </a>
+      )}
+      {oidc.enabled && localLogin && <div className="auth-divider"><span>or with a local account</span></div>}
+      {localLogin && (
+        <form className={oidc.enabled ? "auth-form is-secondary" : "auth-form"} onSubmit={submit}>
+          <label>Username<input value={username} onChange={event => setUsername(event.target.value)} autoComplete="username" required /></label>
+          <label>Password<input value={password} onChange={event => setPassword(event.target.value)} type="password" autoComplete="current-password" required /></label>
+          <button type="submit">Login</button>
+        </form>
+      )}
     </AuthShell>
   );
 }
@@ -536,7 +600,7 @@ function FirstRunOnboarding({ auth }) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [notice, setNotice] = useState(auth.error ?? "");
+  const [notice, setNotice] = useState(() => takeAuthError() || auth.error || "");
   const passwordChecks = useMemo(() => evaluatePassword(password, username), [password, username]);
   const secureContext = typeof window === "undefined" || window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
   const usernameOk = /^[a-zA-Z0-9_.@-]{3,80}$/.test(username);
@@ -570,12 +634,21 @@ function FirstRunOnboarding({ auth }) {
         <div className="onboarding-panel">
           <p className="onboarding-lede">No administrator exists yet. Create the first local administrator before Brainstem exposes telemetry, config, or user management.</p>
           <ul className="security-list">
-            <li><span className="material-symbols-outlined" aria-hidden="true">lock</span>No default credentials are created.</li>
-            <li><span className="material-symbols-outlined" aria-hidden="true">key</span>Passwords are hashed with Argon2id.</li>
-            <li><span className="material-symbols-outlined" aria-hidden="true">verified_user</span>Admin sessions use HttpOnly cookies, SameSite, and CSRF protection.</li>
-            <li className={secureContext ? "ok" : "warn"}><span className="material-symbols-outlined" aria-hidden="true">{secureContext ? "shield" : "warning"}</span>{secureContext ? "This setup page is running in a secure local/HTTPS context." : "Use HTTPS or localhost before entering credentials."}</li>
+            <li><span className="fw-icon" aria-hidden="true">lock</span>No default credentials are created.</li>
+            <li><span className="fw-icon" aria-hidden="true">key</span>Passwords are hashed with Argon2id.</li>
+            <li><span className="fw-icon" aria-hidden="true">verified_user</span>Admin sessions use HttpOnly cookies, SameSite, and CSRF protection.</li>
+            <li className={secureContext ? "ok" : "warn"}><span className="fw-icon" aria-hidden="true">{secureContext ? "shield" : "warning"}</span>{secureContext ? "This setup page is running in a secure local/HTTPS context." : "Use HTTPS or localhost before entering credentials."}</li>
           </ul>
           <button type="button" onClick={() => setStep(1)}>Continue</button>
+          {auth.methods.oidc.enabled && (
+            <>
+              <div className="auth-divider"><span>or skip the local administrator</span></div>
+              <a className="secondary-button auth-sso-button" href={ssoLoginHref()}>
+                <span className="fw-icon" aria-hidden="true">login</span>
+                Sign in with {auth.methods.oidc.label}
+              </a>
+            </>
+          )}
         </div>
       )}
       {step === 1 && (
@@ -614,7 +687,7 @@ function PasswordChecklist({ checks }) {
     <ul className="password-checklist">
       {checks.map(check => (
         <li key={check.label} className={check.ok ? "ok" : ""}>
-          <span className="material-symbols-outlined" aria-hidden="true">{check.ok ? "check_circle" : "radio_button_unchecked"}</span>
+          <span className="fw-icon" aria-hidden="true">{check.ok ? "check_circle" : "radio_button_unchecked"}</span>
           {check.label}
         </li>
       ))}
@@ -667,7 +740,7 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, width, setWidth, user
         onClick={() => setCollapsed(!collapsed)}
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
       >
-        <span className="material-symbols-outlined" aria-hidden="true">
+        <span className="fw-icon" aria-hidden="true">
           {collapsed ? "chevron_right" : "chevron_left"}
         </span>
       </button>
@@ -683,7 +756,7 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, width, setWidth, user
             onClick={() => setPage(item.id)}
             title={item.label}
           >
-            <span className="material-symbols-outlined" aria-hidden="true">{item.icon}</span>
+            <span className="fw-icon" aria-hidden="true">{item.icon}</span>
             {!collapsed && item.label}
           </button>
         ))}
@@ -697,7 +770,7 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, width, setWidth, user
             </div>
           )}
           <button onClick={onLogout} title="Logout" aria-label="Logout">
-            <span className="material-symbols-outlined" aria-hidden="true">logout</span>
+            <span className="fw-icon" aria-hidden="true">logout</span>
             {!collapsed && "Logout"}
           </button>
         </div>
@@ -742,7 +815,7 @@ function FlowPage({ nodes, edges, cores = [], structure, graphError, onNodesChan
         minZoom={0.25}
         maxZoom={1.4}
       >
-        <Background color="var(--bg-grid)" gap={22} size={1} />
+        <Background color="var(--bs-grid)" gap={22} size={1} />
         <Controls onInteractiveChange={setInteractive} />
       </ReactFlow>
     </div>
@@ -760,10 +833,10 @@ function CoresPanel({ cores }) {
   return (
     <aside className={`cores-panel${open ? " is-open" : ""}`} aria-label="Cores">
       <button className="cores-panel-toggle" onClick={() => setOpen(value => !value)} aria-expanded={open}>
-        <span className="material-symbols-outlined" aria-hidden="true">memory</span>
+        <span className="fw-icon" aria-hidden="true">memory</span>
         <span>{cores.length} core{cores.length === 1 ? "" : "s"}</span>
         <span className="cores-panel-count">{running} running</span>
-        <span className="material-symbols-outlined" aria-hidden="true">{open ? "expand_less" : "expand_more"}</span>
+        <span className="fw-icon" aria-hidden="true">{open ? "expand_less" : "expand_more"}</span>
       </button>
       {open && (
         <ul className="cores-panel-list">
@@ -792,7 +865,7 @@ function CoresPanel({ cores }) {
 function FlowNotice({ title, message }) {
   return (
     <div className="flow-notice">
-      <span className="material-symbols-outlined" aria-hidden="true">info</span>
+      <span className="fw-icon" aria-hidden="true">info</span>
       <div>
         <strong>{title}</strong>
         <p>{message}</p>
@@ -976,7 +1049,7 @@ function StatsPage({ events, actualTheme, auth }) {
 
       <div className="metrics-toolbar">
         <label className="metric-search">
-          <span className="material-symbols-outlined" aria-hidden="true">search</span>
+          <span className="fw-icon" aria-hidden="true">search</span>
           <input
             value={query}
             onChange={event => setQuery(event.target.value)}
@@ -1119,9 +1192,9 @@ function UplotMetricChart({ rows, metrics, chartType, rangeMs, actualTheme }) {
     const height = 330;
     const css = getComputedStyle(document.documentElement);
     const token = name => css.getPropertyValue(name).trim();
-    const text = token("--muted");
-    const grid = token("--border");
-    const bg = token("--panel");
+    const text = token("--fw-muted");
+    const grid = token("--fw-border");
+    const bg = token("--fw-surface");
     const data = chartData.data;
 
     const plot = new uPlot({
@@ -1138,13 +1211,13 @@ function UplotMetricChart({ rows, metrics, chartType, rangeMs, actualTheme }) {
           stroke: text,
           grid: { stroke: grid, width: 1 },
           ticks: { stroke: grid },
-          font: '11px "Inter", sans-serif'
+          font: '11px "IBM Plex Mono", monospace'
         },
         {
           stroke: text,
           grid: { stroke: grid, width: 1 },
           ticks: { stroke: grid },
-          font: '11px "Inter", sans-serif'
+          font: '11px "IBM Plex Mono", monospace'
         }
       ],
       series: [
@@ -1274,7 +1347,7 @@ function SettingsPage({ activeTab, setActiveTab, themePreference, actualTheme, s
               className={effectiveTab === tab.id ? "active" : ""}
               onClick={() => setActiveTab(tab.id)}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">{tab.icon}</span>
+              <span className="fw-icon" aria-hidden="true">{tab.icon}</span>
               {tab.label}
             </button>
           ))}
@@ -1313,7 +1386,7 @@ function AppearanceSettings({ themePreference, setThemePreference }) {
             role="radio"
             aria-checked={themePreference === value}
           >
-            <span className="material-symbols-outlined" aria-hidden="true">{icon}</span>
+            <span className="fw-icon" aria-hidden="true">{icon}</span>
             <strong>{label}</strong>
           </button>
         ))}
@@ -1463,7 +1536,6 @@ function ConfigSettings({ actualTheme, auth }) {
           key={`${actualTheme}-${config.source}-${readOnly}`}
           value={draft}
           onChange={setDraft}
-          theme={actualTheme}
           readOnly={readOnly}
         />
       )}
@@ -1530,7 +1602,8 @@ function UsersSettings({ auth }) {
     try {
       await auth.apiFetch(`/api/users/${user.id}`, {
         method: "PUT",
-        body: JSON.stringify({
+        // SSO accounts take their username and roles from the provider.
+        body: JSON.stringify(user.sso ? { active } : {
           username: user.username,
           name: user.name,
           active,
@@ -1562,7 +1635,9 @@ function UsersSettings({ auth }) {
       <div className="admin-header">
         <div>
           <h2>Users</h2>
-          <p>Create local accounts and assign roles. Authorization is enforced by the backend.</p>
+          <p>{auth.methods.oidc.enabled
+            ? `Local accounts are made here. ${auth.methods.oidc.label} accounts appear on their first sign-in and get their roles from ${auth.methods.oidc.label}.`
+            : "Create local accounts and assign roles. Authorization is enforced by the backend."}</p>
         </div>
         <div className="admin-summary" aria-label="User summary">
           <span><strong>{users.length}</strong> total</span>
@@ -1585,7 +1660,7 @@ function UsersSettings({ auth }) {
             <label>Roles<select multiple value={draft.roleIds} onChange={event => setDraft({ ...draft, roleIds: [...event.target.selectedOptions].map(option => option.value) })}>
               {roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
             </select></label>
-            <button type="submit"><span className="material-symbols-outlined" aria-hidden="true">add</span>Create user</button>
+            <button type="submit"><span className="fw-icon" aria-hidden="true">add</span>Create user</button>
           </form>
         )}
         <section className="admin-list-card">
@@ -1600,7 +1675,7 @@ function UsersSettings({ auth }) {
               <thead><tr><th>User</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody>{users.map(user => (
                 <tr key={user.id}>
-                  <td><strong>{user.username}</strong><span>{user.name || "No display name"}</span></td>
+                  <td><strong>{user.username}</strong><span>{user.name || "No display name"}</span>{user.sso && <span className="sso-badge" title={`Signs in with ${auth.methods.oidc.label ?? "SSO"}; roles come from there`}>{auth.methods.oidc.enabled ? auth.methods.oidc.label : "SSO"}</span>}</td>
                   <td><div className="badge-row">{user.roles.map(role => <span className="role-badge" key={role.id}>{role.name}</span>)}</div></td>
                   <td><span className={user.active ? "status-pill active" : "status-pill"}>{user.active ? "Active" : "Disabled"}</span></td>
                   <td>
@@ -1696,7 +1771,7 @@ function RolesSettings({ auth }) {
                 </label>
               ))}
             </fieldset>
-            <button type="submit"><span className="material-symbols-outlined" aria-hidden="true">add</span>Create role</button>
+            <button type="submit"><span className="fw-icon" aria-hidden="true">add</span>Create role</button>
           </form>
         )}
         <section className="admin-list-card">
@@ -1722,7 +1797,7 @@ function formatPermission(permission) {
   return permission.split(":").map(part => part.replace(/-/g, " ")).map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" · ");
 }
 
-function CodeEditor({ value, onChange, theme, readOnly = false }) {
+function CodeEditor({ value, onChange, readOnly = false }) {
   const containerRef = useRef(null);
   const viewRef = useRef(null);
   const onChangeRef = useRef(onChange);
@@ -1739,7 +1814,8 @@ function CodeEditor({ value, onChange, theme, readOnly = false }) {
       extensions: [
         basicSetup,
         javascript({ jsx: true }),
-        theme === "light" ? lightEditorTheme : oneDark,
+        editorTheme,
+        editorHighlight,
         EditorView.lineWrapping,
         EditorState.readOnly.of(readOnly),
         EditorView.editable.of(!readOnly),

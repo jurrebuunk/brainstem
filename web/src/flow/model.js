@@ -33,11 +33,12 @@ const ACTIVE_FOR_MS = 30_000;
 // A handoff is shown briefly while it happens, then disappears.
 export const HANDOFF_VISIBLE_MS = 8_000;
 
+// CSS variables from styles.css, so edges follow the light/dark theme.
 const COLORS = {
-  input: "#3b82f6",
-  destination: "#22c55e",
-  handoff: "#ec4899",
-  idle: "#4b5563"
+  input: "var(--bs-input)",
+  destination: "var(--bs-destination)",
+  handoff: "var(--bs-core)",
+  idle: "var(--bs-edge-idle)"
 };
 
 // Destination nodes and handoff pills have the same fixed size
