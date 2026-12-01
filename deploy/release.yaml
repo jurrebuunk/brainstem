@@ -1,0 +1,83 @@
+# Brainstem from its published chart, in cluster mode on brainstem-db.
+# Kept small for 4 GiB nodes: one core runs every stage (the Laya model
+# needs ~1.5 GB), api and web have two replicas each. The pipeline is
+# configured in the Web UI (config.source database); the chart only seeds
+# the example once.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: brainstem
+spec:
+  type: oci
+  url: oci://ghcr.io/jurrebuunk/charts
+  interval: 12h
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: brainstem
+spec:
+  interval: 1h
+  timeout: 15m
+  chart:
+    spec:
+      chart: brainstem
+      version: 2.2.0
+      sourceRef: { kind: HelmRepository, name: brainstem }
+  install: { remediation: { retries: 3 } }
+  upgrade: { remediation: { retries: 3 } }
+  values:
+    mode: cluster
+    config:
+      source: database
+      import: onInstall
+    database:
+      existingSecret: brainstem-db-app
+      existingSecretKey: uri
+    models:
+      # Kubernetes 1.35 + containerd 2.2: mounted, not copied.
+      mount: imageVolume
+    api:
+      replicas: 2
+      cookieSecure: true # TLS ends at Traefik / Cloudflare
+    web:
+      replicas: 2
+    cores:
+      groups:
+        - name: all
+          queues: [poll, decide, deliver]
+          replicas: 1
+          resources:
+            requests: { cpu: 250m, memory: 1800Mi }
+            limits: { memory: 2560Mi }
+    topologySpread:
+      whenUnsatisfiable: ScheduleAnyway
+    ingress:
+      enabled: true
+      className: internal
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-buffering: null
+        nginx.ingress.kubernetes.io/proxy-read-timeout: null
+        cert-manager.io/cluster-issuer: letsencrypt
+      hosts:
+        - host: brainstem.buunk.org
+          paths: [{ path: /, pathType: Prefix }]
+      tls:
+        - secretName: brainstem-tls
+          hosts: [brainstem.buunk.org]
+    auth:
+      oidc:
+        enabled: true
+        issuer: https://auth.buunk.org/realms/hgd1
+        clientId: brainstem
+        clientSecret:
+          existingSecret: brainstem-oidc
+        redirectUri: https://brainstem.buunk.org/api/auth/oidc/callback
+        rolesClaim: roles
+        roleMapping:
+          brainstem-admin: Administrator
+          brainstem-operator: Operator
+          brainstem-viewer: Viewer
+        label: buunk
+        # SSO only: no password logins and no open first-run setup.
+        localLogin: false

@@ -1,0 +1,16 @@
+# Production on the hgd1 cluster (https://brainstem.buunk.org, WARP only).
+# Flux applies this folder (pointer: hgd1-k8s apps/brainstem.yaml) and
+# adds the platform's components/. Keycloak client and roles live in
+# hgd1-k8s platform/keycloak-realm. See deploy/README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: brainstem
+resources:
+  - namespace.yaml
+  - database.yaml
+  - oidc.sops.yaml
+  - networkpolicy.yaml
+  - release.yaml
+components:
+  - ../components/postgres
+  - ../components/egress/default

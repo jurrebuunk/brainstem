@@ -1,0 +1,31 @@
+apiVersion: v1
+data:
+    client-secret: ENC[AES256_GCM,data:zRfmN+i0LQGfWEH5SpbQ/ogelUGb9p/x7GJMUMmUH/Yq29XzGR7lQ+Fsk1vPs72IeM7VtlJuKrPY/F0CAP6H71ik2uaIjXBy7Q2Tze7nBKQRFvtBRtGy8g==,iv:EYNxfe1+EEByixioOWXoKM00W3NpOzKa8C/1tY30uos=,tag:7vMT2cCTSbtLaUvNmS9opw==,type:str]
+kind: Secret
+metadata:
+    name: brainstem-oidc
+    namespace: brainstem
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA3WXpvelBMOVdrSHhHYWZI
+            cDFsZ0pUY3JadkFXeE1hYmI0S1R1VmNSZlRZCkl0UE15S2FxVlYvbEtkdFp0Rlh5
+            ajB3RHM2aDM4bXZrc0VrNUEvMHdDU0UKLS0tIHRmb3RHWEI4WWVobzl5cG5CYStO
+            Zm5rYXIrWUUvWjIrMzhGRDFDb1FDSDQKv8ZMxr2lriyfhjG1JEDHGmzxHbqLs5q8
+            hGpcQ+2AEXDLTE0qbY8rHEu1sCvTNtl5rVu2j4WErZGVf3NMIWIFBQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA5dm5BQzlvRjB0M2NmUnkx
+            MjJqckhxUTN5OXZrUmtzQ2kwTUpVWFJZUURZCmNNNXp5M3lYU1g5Y3IzM3A4ZVp2
+            SWNRN3hXd2taNTArb3EwTGxSWml0cTAKLS0tIFk0TUZFeCtPcEZ6cjlpU0NQdjd2
+            YSs1ajdYUjYrdzhYcmttYmRmMzl1dE0KjPADWMO6FtLUvEL70UXVrQ5tuqoIQcH9
+            ZHH3P3LVLksMaKSgWgPZulzIyKCwADJIeew/1Y6IhZf1opIouS279g==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-01T10:55:09Z"
+    mac: ENC[AES256_GCM,data:v95QoNcSBuJjIFRJbXtxRb2vh0e26wY5fQAw+iOa9XiH5neINa6HJkQ+uuFWGI28cj2a9OcKvib3rdlxSWOcKu75dRB6qDy/dtX9V8p8YEADd1r/rGGfeYeZWmkpg6Aq6XqTIsJGJHlfcO+yB8HwEv7Lx7Nvk20IBVFJXcBiT/Q=,iv:Dojk+LitxcRcXNK1ILF+mO4OS2/7Mx4w5KFKu4+EbIM=,tag:CcVO5p7UxieB5117OxVZJQ==,type:str]
+    version: 3.13.3

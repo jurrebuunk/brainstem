@@ -1,0 +1,13 @@
+# Brainstem's Postgres: config versions, users, sessions, the job queue
+# and telemetry. Defaults (zones, local-path, S3 backups) come from
+# components/postgres. CNPG writes the Secret brainstem-db-app (key uri).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: brainstem-db
+spec:
+  instances: 2
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+  storage: { size: 2Gi }
+  bootstrap:
+    initdb: { database: brainstem, owner: brainstem }
