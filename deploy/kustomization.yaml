@@ -9,6 +9,7 @@ resources:
   - namespace.yaml
   - database.yaml
   - oidc.sops.yaml
+  - laya.sops.yaml
   - networkpolicy.yaml
   - release.yaml
 components:

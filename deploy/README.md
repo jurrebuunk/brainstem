@@ -12,6 +12,7 @@ is the product; Flux never fetches it.
 | `release.yaml` | HelmRelease of the published chart (`oci://ghcr.io/jurrebuunk/charts/brainstem`), cluster mode |
 | `database.yaml` | `brainstem-db`, a CloudNativePG cluster with 2 instances, backed up to S3 by `components/postgres` |
 | `oidc.sops.yaml` | The Keycloak client secret (`brainstem-oidc`), the same value as `platform/keycloak-realm/client-brainstem.sops.yaml` in hgd1-k8s |
+| `laya.sops.yaml` | The Bifrost virtual key for remote Laya (`brainstem-laya`, key `api-key`) |
 | `networkpolicy.yaml` | Ingress only from the namespace, internal Traefik, CNPG and monitoring |
 
 ## How it runs
@@ -29,29 +30,18 @@ is the product; Flux never fetches it.
 - **Config:** the pipeline lives in the database and is edited in the Web UI.
   The chart seeds the example config once (`import: onInstall`) and never
   overwrites edits made in the UI.
-- **Size:** the nodes have 4 GiB each. One core runs all three stages and
-  holds the Laya model (about 1.5 GB), with a 2 GiB memory request/limit.
-  It only runs on workers; api/web avoid its node and leave w01 available.
-  Core updates use Recreate, so two models never load concurrently.
-  The api and web each run 2 replicas. The model image is mounted as an
-  image volume, not copied. This is a small, single-core deployment: add
-  node memory before increasing model concurrency or loading busy pipelines.
+- **Laya:** remote. Cores send decisions to Bifrost
+  (`POST http://api.bifrost.svc.cluster.local/v1/decisions`, model
+  `typesafe/auto`, Bearer virtual key from `brainstem-laya`), which forwards
+  to the Laya server on hgd1-gpu1. Bifrost admits this namespace with the
+  `brainstem-inference-ingress` NetworkPolicy in hgd1-bifrost; egress is
+  allowed by `components/egress/default` (any pod in the cluster).
+- **Size:** no model in the cluster. Two cores run all three stages with
+  256 MiB requested and 512 MiB limit each. The api and web each run 2
+  replicas.
 - **Access:** an Ingress on class `internal` with a Let's Encrypt certificate.
   `brainstem.buunk.org` is a private hostname route on the tunnel
   `hgd1-internal`, with no public DNS record.
-
-## Chart 2.2.0 workarounds
-
-`release.yaml` allows 60 minutes for cold image pulls and gives the migration
-Job the same deadline. It also works around two chart bugs fixed in source:
-
-- Initial install disables Helm's readiness wait so the post-install config
-  import can run before cores become ready. Upgrades still wait for readiness.
-- A post-render patch adds `subPath: models` to the core's image-volume mount:
-  the image root filesystem contains the bundle under `/models`.
-
-Remove those two workarounds after upgrading to a published chart containing
-both fixes (regular config-import Jobs and the image-volume subpath).
 
 ## Change it
 
@@ -59,6 +49,8 @@ both fixes (regular config-import Jobs and the image-volume subpath).
   The image tag follows the chart's appVersion.
 - **Secrets:** `sops deploy/oidc.sops.yaml`, using the keys in `/.sops.yaml`.
   The value must match the client secret in hgd1-k8s.
+  `sops deploy/laya.sops.yaml` holds the Bifrost virtual key; the cores pick
+  up a new key when they restart.
 
 ```sh
 export KUBECONFIG=~/.kube/hgd1.yaml

@@ -1,0 +1,33 @@
+# Bifrost virtual key for remote Laya (POST /v1/decisions, typesafe/auto).
+apiVersion: v1
+kind: Secret
+metadata:
+    name: brainstem-laya
+    namespace: brainstem
+type: Opaque
+stringData:
+    api-key: ENC[AES256_GCM,data:rX6fEGEOSbP5h9SaIroCbpskoMVdCPBxesAa0v28Bbw=,iv:L8EVg/k47MQPc1ioBUCwebBmbyNN7ZvpbwWSsCrvGIQ=,tag:oCNwvECTHKzhjeQEKwzE4A==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBRUzRNZWhBTjdZQWxzc1lK
+            UVZwaWVnVG8rZzNDNXdJaklsVTdsR05pd2pZCmxjc2hsaDVtOXEvRjZEOEk3Skhw
+            SHdTaC90dlNUK3ZlNnI3Z2RPRWMrZmMKLS0tIGsvRHpOdTJWWG5FY2RScVp1U2hC
+            Z2hVeUJKL0gzcjdZR3JIWTJKbk00NmsKXhThrquUA/O8G7OsugBx60Gn5Bq4ynTw
+            kbXOy3/Kxig7OlIP/9n6+ItIRf4Lr0y+xov1p6Ig3D1lItv/BWJEMw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBta010RVJFUEJBNCtBdzl2
+            Q1FFaDIrNkRhZ1RtZXEvU25CQ0N4cVhLSEhNClR5L3d1eGpvbzFDb1Z5bFg5VGJQ
+            NjFrWEFIZ24ybDAzNEJkWHY5enRWMEkKLS0tIFZXc2RhaGFlUjhFL3NldEZNaEFH
+            eUlhT05Ra3hZaEd4b2JHQktWUDBDN0UKBKC/OV7YCh6115YrPRx5Qkd3zAXOWnar
+            pJ2zjm4d23pLuF44TDnMAfdtjCCVV/liUDkstrYWO97TjgASB9UFag==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-01T14:49:07Z"
+    mac: ENC[AES256_GCM,data:NNkyqJh15bnM49geUlWZCySn6si0GEqvSwMhIVCzfTdjNlMX6y5zYLhb+2Q0uGtY1nYpu/nvkailhvfReQu4n609xK43O0EoQXEj0Cevr5yMjxPUMJabtlamQJiH3Lc0D9TvukF8h0G2Kfn7WS1h3MftAIIqf78VrUMN6fLwf9M=,iv:rUfJez1br63AaI3fKZlcpmGEZ854CKy48qkb2LPZgKY=,tag:95ORDTwv38t2HWpsCVjc2Q==,type:str]
+    version: 3.13.3

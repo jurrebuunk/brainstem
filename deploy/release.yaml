@@ -1,8 +1,9 @@
 # Brainstem from its published chart, in cluster mode on brainstem-db.
-# Kept small for 4 GiB nodes: one core runs every stage (the Laya model
-# needs ~1.5 GB), api and web have two replicas each. The pipeline is
-# configured in the Web UI (config.source database); the chart only seeds
-# the example once.
+# Laya runs remotely: cores send decisions to the Bifrost gateway
+# (typesafe/auto -> Laya on hgd1-gpu1) and hold no model, so they are
+# small, stateless Node processes. api and web have two replicas each.
+# The pipeline is configured in the Web UI (config.source database); the
+# chart only seeds the example once.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: HelmRepository
 metadata:
@@ -18,44 +19,17 @@ metadata:
   name: brainstem
 spec:
   interval: 1h
-  # Cold GHCR pulls can take longer than the default install deadline.
+  # Cold GHCR pulls of the app image can take longer than the default.
   timeout: 60m
   chart:
     spec:
       chart: brainstem
-      version: 2.2.0
+      # TODO(remote-laya): the first chart with laya.remote (next minor
+      # after 2.2.0). Confirm the published version before merging.
+      version: 2.3.0
       sourceRef: { kind: HelmRepository, name: brainstem }
-  install:
-    # Chart 2.2.0 seeds config in a post-install hook, but cores need it
-    # before becoming ready. Let that hook run; upgrades still wait.
-    disableWait: true
-    remediation: { retries: 3 }
+  install: { remediation: { retries: 3 } }
   upgrade: { remediation: { retries: 3 } }
-  # Chart 2.2.0 mounts the whole model image filesystem, not /models.
-  # Keep the zero-copy image volume, selecting its model directory.
-  postRenderers:
-    - kustomize:
-        patches:
-          - target: { kind: Deployment, name: brainstem-core-all }
-            patch: |
-              apiVersion: apps/v1
-              kind: Deployment
-              metadata:
-                name: brainstem-core-all
-              spec:
-                # There is room for one model, not a surge replica.
-                strategy:
-                  type: Recreate
-                  rollingUpdate: null
-                template:
-                  spec:
-                    containers:
-                      - name: core
-                        volumeMounts:
-                          - name: models
-                            mountPath: /models
-                            subPath: models
-                            readOnly: true
   values:
     mode: cluster
     config:
@@ -67,46 +41,37 @@ spec:
     migrations:
       # Includes the image pull, not just the migration itself.
       activeDeadlineSeconds: 3600
+    # No model in the cluster: no image volume, no download.
     models:
-      # Kubernetes 1.35 + containerd 2.2: mounted, not copied.
-      mount: imageVolume
+      enabled: false
+    laya:
+      remote:
+        # Bifrost's API listener (nginx :8081 behind Service api:80), plain
+        # HTTP inside the cluster. bifrost admits this namespace with
+        # brainstem-inference-ingress (hgd1-bifrost deploy/bifrost).
+        url: http://api.bifrost.svc.cluster.local
+        api: decisions
+        model: typesafe/auto
+        # Bifrost virtual key, sent as Bearer (laya.sops.yaml).
+        existingSecret: brainstem-laya
+        secretKey: api-key
+        timeoutMs: 120000
+        # Requests in flight per core pod.
+        concurrency: 4
     api:
       replicas: 2
       cookieSecure: true # TLS ends at Traefik / Cloudflare
-      affinity: &awayFromCore
-        # Leave w01 available even while Recreate has no core pod.
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: NotIn
-                    values: [hgd1-k8w01]
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - labelSelector:
-                matchLabels: { brainstem.io/role: core }
-              topologyKey: kubernetes.io/hostname
     web:
       replicas: 2
-      affinity: *awayFromCore
     cores:
       groups:
         - name: all
           queues: [poll, decide, deliver]
-          replicas: 1
-          # Keep the model off control-plane nodes and reserve its full
-          # limit. API/web avoid its node, leaving room for node services.
-          affinity:
-            nodeAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                nodeSelectorTerms:
-                  - matchExpressions:
-                      - key: node-role.kubernetes.io/control-plane
-                        operator: DoesNotExist
+          # Stateless without a model: two for availability.
+          replicas: 2
           resources:
-            requests: { cpu: 250m, memory: 2Gi }
-            limits: { memory: 2Gi }
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
     topologySpread:
       whenUnsatisfiable: ScheduleAnyway
     ingress:
