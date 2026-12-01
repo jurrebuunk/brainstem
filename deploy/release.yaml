@@ -18,7 +18,8 @@ metadata:
   name: brainstem
 spec:
   interval: 1h
-  timeout: 15m
+  # Cold GHCR pulls can take longer than the default install deadline.
+  timeout: 60m
   chart:
     spec:
       chart: brainstem
@@ -34,6 +35,9 @@ spec:
     database:
       existingSecret: brainstem-db-app
       existingSecretKey: uri
+    migrations:
+      # Includes the image pull, not just the migration itself.
+      activeDeadlineSeconds: 3600
     models:
       # Kubernetes 1.35 + containerd 2.2: mounted, not copied.
       mount: imageVolume
