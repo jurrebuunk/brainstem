@@ -15,6 +15,7 @@ Changes:
 - **Helm chart:** `auth.oidc` (client secret from an existing Secret, the redirect URI from the ingress host unless set, API egress to the provider under `networkPolicy`).
 - **Web UI restyle:** the Web UI uses [flatwork-saas](https://github.com/jurrebuunk/flatwork-ui) (`@flatwork-ui/react`): Geist and IBM Plex Mono, Material Symbols Rounded, flatwork's colours, 1px borders instead of shadows, and its buttons, fields, badges, tables and alerts. Brainstem's pink stays the accent, muted to match. The config editor and the flow graph follow the light/dark switch live.
 - The Web UI's `/api` proxy passes redirects to the browser instead of following them.
+- Security: the image applies Debian security updates at build (libpam, zstd, zlib), and `cross-spawn` is 7.1.2.
 
 ## 2.1.1 — 2026-11-03
 
