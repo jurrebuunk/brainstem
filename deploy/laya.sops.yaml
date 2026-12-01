@@ -6,7 +6,7 @@ metadata:
     namespace: brainstem
 type: Opaque
 stringData:
-    api-key: ENC[AES256_GCM,data:rX6fEGEOSbP5h9SaIroCbpskoMVdCPBxesAa0v28Bbw=,iv:L8EVg/k47MQPc1ioBUCwebBmbyNN7ZvpbwWSsCrvGIQ=,tag:oCNwvECTHKzhjeQEKwzE4A==,type:str]
+    api-key: ENC[AES256_GCM,data:GP33zzFteedtR5CpP0AR4/1PcagWIMO2J21rPXaJ4TAmN7D+XKfqRHnH,iv:BxJJmIW/hw8lqIs1wFY2PCSNA30jZ1JJQC+DCRX4eSM=,tag:/Bg7mHfASbgZJd38k0rEcA==,type:str]
 sops:
     age:
         - enc: |
@@ -28,6 +28,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
     encrypted_regex: ^(data|stringData)$
-    lastmodified: "2026-12-01T14:49:07Z"
-    mac: ENC[AES256_GCM,data:NNkyqJh15bnM49geUlWZCySn6si0GEqvSwMhIVCzfTdjNlMX6y5zYLhb+2Q0uGtY1nYpu/nvkailhvfReQu4n609xK43O0EoQXEj0Cevr5yMjxPUMJabtlamQJiH3Lc0D9TvukF8h0G2Kfn7WS1h3MftAIIqf78VrUMN6fLwf9M=,iv:rUfJez1br63AaI3fKZlcpmGEZ854CKy48qkb2LPZgKY=,tag:95ORDTwv38t2HWpsCVjc2Q==,type:str]
+    lastmodified: "2026-12-01T14:54:23Z"
+    mac: ENC[AES256_GCM,data:+Tla4UoeEmVxI+kEfyiE+fa9F1SXUhQt0/v7azd+nEyWLxo8mA+EMb8Jj3lUyN/AxYJKL5vD55ff2X1/KIzfz3dQot5nksKBEg7KRivB6e8lBrpKaVTvE2pCI3nMZqiWYM88SCd+A/n5iGsR5QJ6dWAbYQImsP9chJ1NHxFMBQk=,iv:8uTBC5Nvp+dEFLzWNmQywgX6NrYS+qIyUxIvjQ/7YvU=,tag:o2j1RCsNmYyJwL6R1k5xLg==,type:str]
     version: 3.13.3
