@@ -30,8 +30,12 @@ is the product; Flux never fetches it.
   The chart seeds the example config once (`import: onInstall`) and never
   overwrites edits made in the UI.
 - **Size:** the nodes have 4 GiB each. One core runs all three stages and
-  holds the Laya model (about 1.5 GB). The api and web each run 2 replicas.
-  The model image is mounted as an image volume, not copied.
+  holds the Laya model (about 1.5 GB), with a 2 GiB memory request/limit.
+  It only runs on workers; api/web avoid its node and leave w01 available.
+  Core updates use Recreate, so two models never load concurrently.
+  The api and web each run 2 replicas. The model image is mounted as an
+  image volume, not copied. This is a small, single-core deployment: add
+  node memory before increasing model concurrency or loading busy pipelines.
 - **Access:** an Ingress on class `internal` with a Let's Encrypt certificate.
   `brainstem.buunk.org` is a private hostname route on the tunnel
   `hgd1-internal`, with no public DNS record.

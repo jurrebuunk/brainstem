@@ -74,6 +74,14 @@ spec:
       replicas: 2
       cookieSecure: true # TLS ends at Traefik / Cloudflare
       affinity: &awayFromCore
+        # Leave w01 available even while Recreate has no core pod.
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values: [hgd1-k8w01]
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector:
