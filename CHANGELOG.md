@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.3.0 — 2026-12-01
+
+Remote Laya: cores can ask a Laya endpoint instead of running the model, and decide exactly the same. A remote core downloads and loads no model, so it is stateless, small and starts in seconds.
+
+Upgrading:
+
+- No migrations. Nothing changes until `runtime.laya.remote.url` (or `BRAINSTEM_LAYA_URL`, or the chart's `laya.remote.url`) is set: Laya keeps running in the process as before, and existing decision caches stay valid.
+
+Changes:
+
+- **Remote Laya** ([Local or remote Laya](docs/configuration.md#local-or-remote-laya)): `runtime.laya.remote` (`url`, `api`, `model`, `apiKeyEnv`, `timeoutMs`, `concurrency`), overridden by `BRAINSTEM_LAYA_URL`, `_API`, `_MODEL`, `_API_KEY`, `_TIMEOUT_MS` and `_CONCURRENCY`. Two APIs: `decisions` (default), the Bifrost gateway's `POST /v1/decisions`, and `systemone`, Jev / laya-serve's `POST /v1/systemone`. The API key comes only from the environment and is sent as a bearer token. Answers are normalized to Laya's own shape and checked against the questions asked; requests time out after 10 minutes by default and up to `concurrency` (4) evaluations run in parallel. The decision cache key includes the remote URL, API and model, and a config reload that changes them reconnects.
+- **Helm chart:** `laya.remote.*` (`url`, `api`, `model`, `existingSecret`/`secretKey` for the key, `timeoutMs`, `concurrency`). With it, decide cores and the single pod mount no model image, run no copy init container and get `resourcesWithoutModel` (`single.resourcesWithoutModel` is new).
+- **Helm chart fixes:** the config import is a regular Job instead of a post-install hook, so `helm install --wait` no longer deadlocks waiting for cores that need the imported config; `models.mount: imageVolume` mounts the image's `/models` subdirectory instead of its whole filesystem.
+
 ## 2.2.0 — 2026-12-01
 
 Single sign-on through OpenID Connect, and a Web UI on the flatwork-saas design system.
