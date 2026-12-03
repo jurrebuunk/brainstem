@@ -2,82 +2,71 @@ import { defineDestinationPlugin } from "@brainstem-dev/sdk";
 
 import { sendRoomMessage } from "./client.mjs";
 import { normalizeConfig } from "./config.mjs";
-import { matrixMessageContent } from "./message.mjs";
-import { planNotification } from "./notify.mjs";
+import { messageContent, originOf, textOf } from "./message.mjs";
 
+/*
+ * Matrix chat output (docs/matrix-destination.md): post a message,
+ * as a reply in the room the observation came from (a Matrix
+ * message, or the request an agent answered), else in config.roomId.
+ *
+ * The input lives at ./input (input.mjs).
+ */
 export default defineDestinationPlugin({
   apiVersion: "brainstem.destination/v2",
   name: "@brainstem/matrix",
 
   destinations: {
-    room: {
+    message: {
       async handle(ctx, output) {
         const matrix =
           normalizeConfig(ctx.config);
 
-        // { decision, observation, pollId, input, destination }
-        const event =
-          output.payload;
+        const observation =
+          output.payload.observation.payload;
 
-        const notification =
-          await planNotification(ctx, event);
+        const origin =
+          originOf(observation);
 
-        const observationId =
-          event.observation.payload.id;
+        const roomId =
+          origin?.roomId ?? matrix.roomId;
 
-        if (!notification.send) {
-          ctx.logger.debug?.(
-            "matrix notification suppressed",
-            {
-              observationId
-            }
+        if (!roomId) {
+          ctx.logger.warn?.(
+            "matrix message skipped: no originating room and no config.roomId",
+            { observationId: observation.id }
           );
-
           return;
         }
 
-        let result;
+        const text =
+          textOf(matrix, observation).trim();
 
-        try {
-          result =
-            await sendRoomMessage({
-              ...matrix,
-              // Same txnId on every retry: Matrix drops the duplicate.
-              txnId: ctx.idempotencyKey,
-              content: matrixMessageContent(
-                ctx,
-                {
-                  ...event,
-                  notification
-                }
-              ),
-              signal: ctx.signal
-            });
-        }
-        catch (error) {
-          await notification.release()
-            .catch(releaseError => {
-              ctx.logger.warn?.(
-                "matrix notification claim release failed",
-                {
-                  observationId,
-                  error: releaseError
-                }
-              );
-            });
-
-          throw error;
+        if (!text) {
+          ctx.logger.warn?.(
+            "matrix message skipped: nothing to post",
+            { observationId: observation.id, text: matrix.text }
+          );
+          return;
         }
 
-        await notification.commit({
-          eventId: result.eventId
-        });
+        const result =
+          await sendRoomMessage({
+            homeserver: matrix.homeserver,
+            token: matrix.token,
+            retry: matrix.retry,
+            roomId,
+            // Same txnId on every retry: Matrix drops the duplicate.
+            txnId: ctx.idempotencyKey ?? undefined,
+            content: messageContent(matrix, text, origin?.roomId === roomId ? origin : null),
+            signal: ctx.signal
+          });
 
         ctx.logger.info?.(
-          "matrix notification sent",
+          "matrix message sent",
           {
-            observationId,
-            kind: notification.kind,
+            observationId: observation.id,
+            roomId,
+            replyTo: origin?.roomId === roomId ? origin.eventId : null,
             eventId: result.eventId
           }
         );

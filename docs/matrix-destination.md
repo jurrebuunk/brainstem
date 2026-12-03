@@ -1,255 +1,91 @@
-# Matrix Destination
+# Matrix Messages
 
-The Matrix destination sends Brainstem decisions to a Matrix room using the Matrix Client-Server API.
+The Matrix destination `message` posts chat messages through the Matrix Client-Server API.
 
-It includes notification policy, repeat suppression, recovery messages, delivery retries, optional Matrix threads, and persistent delivery state stored in the Brainstem database.
+- **As a reply:** when the observation came from a Matrix message, the post answers that message (`m.in_reply_to`), in its thread if it had one. An agent's reply works the same way: the [Hermes destination](plugins/hermes.md) hands it back with the request it answered.
+- **Elsewhere:** everything else goes to the room in `config.roomId`.
+- **Formatting:** Markdown is rendered as HTML for Matrix clients, with the plain text as the fallback.
+
+The Matrix [input](matrix-input.md) ships in the same package, at `./input`.
 
 ## Config
 
+Replies from an agent, in the DM they answer:
+
 ```js
 destinations: [
   {
+    id: "dm-reply",
     module: "@brainstem-dev/plugin-matrix",
-    destination: "room",
-
-    // Use "all" when recovery notifications are enabled,
-    // because recovery usually arrives as an ignore decision.
-    decisions: "all",
-
-    routes: "all",
-    sources: ["http"],
-    types: ["health_check"],
-
+    destination: "message",
+    decisions: ["dispatch"],
+    sources: ["hermes"],
+    types: ["agent_reply"],
     config: {
-      homeserver: "https://matrix.org",
-      roomId: "!roomid:matrix.org",
-      tokenEnv: "MATRIX_ACCESS_TOKEN",
-
-      notify: {
-        repeatAfterMs: 60 * 60 * 1000,
-        onRecovery: true
-      },
-
-      retry: {
-        attempts: 3,
-        minDelayMs: 1000,
-        maxDelayMs: 30000,
-        factor: 2
-      },
-
-      message: {
-        format: "text"
-      },
-
-      threading: true
+      homeserver: "https://matrix.buunk.org",
+      tokenEnv: "MATRIX_BITCH_TOKEN"
     }
   }
 ]
 ```
 
-Run with:
-
-```sh
-MATRIX_ACCESS_TOKEN=... node brainstem.mjs
-```
-
-## Notification behavior
-
-By default the Matrix destination sends:
-
-- first actionable alert
-- reminder after `repeatAfterMs` while the same incident is still active
-- recovery message when a previously active incident becomes non-actionable
-
-Default actionable decisions are:
+Alerts in a fixed room:
 
 ```js
-["dispatch", "escalate"]
-```
-
-Configure them with:
-
-```js
-notify: {
-  actionableDecisions: ["dispatch", "escalate"],
-  repeatAfterMs: 60 * 60 * 1000,
-  onRecovery: true
-}
-```
-
-Set `repeatAfterMs: null` to disable reminders.
-
-## Notification state
-
-Suppression, recovery and threading state lives in plugin state (`ctx.state`,
-see [Built-in Plugins](plugins.md#plugin-state-ctxstate)), which the runtime
-stores in the `plugin_state` table of the Brainstem database (SQLite by
-default, Postgres in cluster mode). Brainstem therefore does not resend ongoing
-alerts after a restart, and several Brainstem processes sharing one database
-do not send the same alert, reminder or recovery twice.
-
-Each send is claimed atomically before the message is posted: the decision and
-the claim are one read-modify-write in a database transaction. If posting
-fails, the claim is released so the next event retries. If a process dies
-between claiming and committing, other processes ignore its claim after
-`claimTimeoutMs` (default 5 minutes) and send again — a duplicate is preferred
-over a missed alert.
-
-```js
-notify: {
-  claimTimeoutMs: 5 * 60 * 1000
-}
-```
-
-State is namespaced per destination entry. Give each Matrix destination entry
-its own `id` if two entries must keep separate state:
-
-```js
-{ id: "ops-room", module: "@brainstem-dev/plugin-matrix", destination: "room", ... }
-```
-
-### Upgrading from the JSON state file
-
-Earlier versions kept this state in `data/matrix-notifications.json`. On the
-first notification after upgrading, the Matrix destination imports that file
-(or the file named by `notify.statePath`) into the database, only for
-notifications that have no database state yet. The file is left untouched and
-is not read again; delete it once you have confirmed the upgrade.
-
-```js
-notify: {
-  statePath: "data/matrix-notifications.json" // legacy import source (default)
-}
-```
-
-Set `statePath: false` to skip the legacy import.
-
-## Rate limits and retries
-
-Matrix delivery retries transient errors:
-
-- HTTP `429` rate limits
-- HTTP `5xx` server errors
-- network errors
-
-For `429`, Brainstem respects Matrix `retry_after_ms` when present.
-
-```js
-retry: {
-  attempts: 3,
-  minDelayMs: 1000,
-  maxDelayMs: 30000,
-  factor: 2
-}
-```
-
-`config.retry` covers these quick retries within one delivery attempt. If they all fail, the delivery fails and the [delivery pipeline](delivery-pipeline.md) retries it later with its own backoff. That backoff is `runtime.queue.deliver.retry`, or `retry` on the destination entry, which is separate from `config.retry`.
-
-Every send uses the delivery's idempotency key as the Matrix transaction id (`txnId`). A send that is retried, whether inside one attempt or by a later attempt, is deduplicated by the homeserver and does not post the message twice.
-
-## Message formatting
-
-Plain text is the default. Messages are written for humans and include a clear alert type, short explanation, decision, route, source, reason, and URL when available.
-
-Example:
-
-```text
-🚨 Brainstem alert: api is unhealthy
-
-This observation should be investigated now.
-
-Decision: DISPATCH
-Route: infrastructure
-State: unhealthy
-Source: http/api
-Type: health_check
-Observation: http-health:api
-Reason: Observation requires immediate investigation
-
-URL: https://example.com/health
-```
-
-Configure text output:
-
-```js
-message: {
-  format: "text",
-  compact: false
-}
-```
-
-Set `compact: true` for shorter room messages.
-
-HTML formatting is also supported:
-
-```js
-message: {
-  format: "html"
-}
-```
-
-For advanced use, provide a config template function in local config:
-
-```js
-template(event) {
-  return `Brainstem ${event.decision.payload.decision}: ${event.observation.payload.title}`;
-}
-```
-
-## Threading
-
-Matrix threading is enabled by default:
-
-```js
-threading: true
-```
-
-When Matrix returns an `event_id`, repeats and recoveries are sent as thread replies to the previous alert. Set `threading: false` to disable this.
-
-## Token options
-
-Preferred:
-
-```js
-tokenEnv: "MATRIX_ACCESS_TOKEN"
-```
-
-Also supported:
-
-```js
-token: { env: "MATRIX_ACCESS_TOKEN" }
-```
-
-or, for local testing only:
-
-```js
-accessToken: "..."
-```
-
-Do not commit access tokens.
-
-## Routing example
-
-Send HTTP health alerts and recoveries to Matrix:
-
-```js
-destinations: [
-  {
-    module: "@brainstem-dev/plugin-matrix",
-    destination: "room",
-    decisions: "all",
-    routes: "all",
-    sources: ["http"],
-    types: ["health_check"],
-    config: {
-      homeserver: "https://matrix.org",
-      roomId: "!roomid:matrix.org",
-      tokenEnv: "MATRIX_ACCESS_TOKEN",
-      notify: {
-        repeatAfterMs: 60 * 60 * 1000,
-        onRecovery: true
-      }
-    }
+{
+  id: "ops-room",
+  module: "@brainstem-dev/plugin-matrix",
+  destination: "message",
+  decisions: ["dispatch", "escalate"],
+  sources: ["http", "tls"],
+  config: {
+    homeserver: "https://matrix.buunk.org",
+    tokenEnv: "MATRIX_ACCESS_TOKEN",
+    roomId: "!ops:buunk.org"
   }
-]
+}
 ```
+
+## Options
+
+```js
+homeserver   // homeserver base URL
+tokenEnv     // env var with the account's access token (default MATRIX_ACCESS_TOKEN)
+token        // string or { env: "..." }
+accessToken  // local testing only
+
+roomId       // room for observations without an originating Matrix message;
+             // without it those deliveries are skipped (logged)
+reply        // default true: answer the originating message
+thread       // default true: stay in the originating thread
+format       // "markdown" (default) or "text"
+text         // what to post: "auto" (default: an agent's reply, data.hermes.reply,
+             // else the observation message), or a dotted path into the
+             // observation payload, e.g. "data.summary"
+retry        // quick retries within one delivery:
+             // { attempts: 3, minDelayMs: 1000, maxDelayMs: 30000, factor: 2 }
+```
+
+## Where a message goes
+
+The destination looks for the Matrix message the observation started from, in this order:
+
+1. `data.roomId` / `data.eventId` / `data.threadId`: an observation from the Matrix input;
+2. `data.hermes.request.data`: the request an agent's reply answers;
+3. `data.request.data`: the same, for other agents.
+
+The first one with a room id wins. Without one, the message goes to `config.roomId`.
+
+## Delivery
+
+- **No duplicates:** the delivery's idempotency key is the Matrix transaction id, so a retried delivery doesn't post twice.
+- **Rate limits and errors:** `429` (honouring `retry_after_ms`), `5xx` and network errors are retried within the delivery (`config.retry`). After that, the [delivery pipeline](delivery-pipeline.md) retries with its own backoff.
+- **Threads:** when a room refuses a thread relation, the message is posted without it.
+
+## Loops
+
+The Matrix input skips the account's own messages (`ignoreOwnMessages`, default true), so a reply posted with the same account doesn't come back in as a new message.
+
+## Upgrading from the `room` destination
+
+Before 2.7 the destination was called `room` and sent alert-style notifications, with repeat suppression, recovery messages and notification state. That destination is gone. Change `destination: "room"` to `"message"`, and remove `notify`, `message`, `threading` and `template` from its config. A fixed room stays `roomId`.

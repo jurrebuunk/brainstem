@@ -339,7 +339,7 @@ Brainstem keeps all durable state in one database: decision records, input check
 
 - Default: SQLite at `data/brainstem.sqlite`, no extra services needed.
 - Cluster deployments: Postgres via `BRAINSTEM_DATABASE_URL=postgres://...` or `runtime.database.url`.
-- Upgrading from 1.x: the old `data/web-stats.sqlite`, `data/checkpoints.json`, and `data/matrix-notifications.json` are imported automatically on first start and left untouched. `brainstem migrate import-v1` does the same by hand.
+- Upgrading from 1.x: the old `data/web-stats.sqlite` and `data/checkpoints.json` are imported automatically on first start and left untouched. `brainstem migrate import-v1` does the same by hand.
 
 See [`docs/state.md`](docs/state.md) and [`docs/cli.md`](docs/cli.md).
 

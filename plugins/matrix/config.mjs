@@ -1,32 +1,69 @@
+const LABEL = "Matrix message destination";
+
+const FORMATS = ["markdown", "text"];
+
+/*
+ * The `message` destination: post a chat message.
+ *
+ *   roomId   the room to post in when the observation has no Matrix
+ *            message to answer (optional: without it, those deliveries
+ *            are skipped)
+ *   reply    answer the originating message (default true)
+ *   thread   stay in the originating thread (default true)
+ *   format   "markdown" (default) or "text"
+ *   text     field to post: "auto" (default: an agent's reply, else the
+ *            observation message) or a dotted path into the observation
+ *            payload, e.g. "data.summary"
+ */
 export function normalizeConfig(config) {
   const homeserver =
-    normalizeHomeserver(config.homeserver);
-
-  const roomId =
-    required(config.roomId, "roomId");
-
-  if (!roomId.startsWith("!")) {
-    throw new Error(
-      "Matrix destination config.roomId should be a Matrix room id starting with '!'"
-    );
-  }
+    normalizeHomeserver(config.homeserver, LABEL);
 
   const token =
     resolveToken(config);
 
   if (!token) {
     throw new Error(
-      "Matrix destination requires accessToken, tokenEnv, or token.env"
+      `${LABEL} requires accessToken, tokenEnv, or token.env`
+    );
+  }
+
+  if (
+    config.roomId !== undefined &&
+    (typeof config.roomId !== "string" || !config.roomId.startsWith("!"))
+  ) {
+    throw new Error(
+      `${LABEL} config.roomId must be a Matrix room id starting with '!'`
+    );
+  }
+
+  const format =
+    config.format ?? "markdown";
+
+  if (!FORMATS.includes(format)) {
+    throw new Error(
+      `${LABEL} config.format must be ${FORMATS.map(value => `'${value}'`).join(" or ")}`
+    );
+  }
+
+  const text =
+    config.text ?? "auto";
+
+  if (typeof text !== "string" || text.length === 0) {
+    throw new Error(
+      `${LABEL} config.text must be "auto" or a dotted path`
     );
   }
 
   return {
     homeserver,
-    roomId,
     token,
-    retry: normalizeRetry(config.retry ?? {}),
-    message: normalizeMessage(config.message ?? {}),
-    threading: config.threading !== false
+    roomId: config.roomId ?? null,
+    reply: config.reply !== false,
+    thread: config.thread !== false,
+    format,
+    text,
+    retry: normalizeRetry(config.retry ?? {})
   };
 }
 
@@ -55,22 +92,6 @@ function normalizeRetry(config) {
   }
 
   return retry;
-}
-
-function normalizeMessage(config) {
-  const format =
-    config.format ?? "text";
-
-  if (!["text", "html"].includes(format)) {
-    throw new Error(
-      "Matrix message.format must be 'text' or 'html'"
-    );
-  }
-
-  return {
-    format,
-    compact: config.compact ?? false
-  };
 }
 
 export function normalizeHomeserver(

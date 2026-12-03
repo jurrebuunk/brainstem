@@ -189,7 +189,7 @@ facts    { minimum_decision: handoff.minimumDecision, report_for: <original id> 
 `minimum_decision` keeps the core from ignoring the report. Route it with ordinary filters:
 
 ```js
-{ id: "ops-room", module: "@brainstem-dev/plugin-matrix", destination: "room", sources: ["agentos"], types: ["agent_report"], config: { ... } }
+{ id: "ops-room", module: "@brainstem-dev/plugin-matrix", destination: "message", sources: ["agentos"], types: ["agent_report"], config: { ... } }
 ```
 
 The runtime never routes a report back to the task that wrote it, and limits chain depth (see [Handoff](../delivery-pipeline.md#handoff-destinations-emitting-observations)).

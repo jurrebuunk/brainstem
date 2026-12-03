@@ -84,37 +84,21 @@ export default {
 
     /*
     ,{
+      // Chat messages in a Matrix room (docs/matrix-destination.md).
+      // Observations from a Matrix message are answered in their room.
       id: "ops-room",
       module: "@brainstem-dev/plugin-matrix",
-      destination: "room",
+      destination: "message",
       // Optional: override runtime.queue.deliver.retry for this destination.
       // retry: { attempts: 10, minDelayMs: 10000, maxDelayMs: 600000, factor: 2 },
-      decisions: "all",
+      decisions: ["dispatch", "escalate"],
       routes: "all",
       sources: ["http", "tls", "email"],
       types: ["health_check", "certificate", "message"],
       config: {
         homeserver: "https://matrix.example.org",
         roomId: "!roomid:example.org",
-        tokenEnv: "MATRIX_ACCESS_TOKEN",
-        notify: {
-          actionableDecisions: ["queue", "dispatch", "escalate"],
-          repeatAfterMs: 60 * 60 * 1000,
-          onRecovery: true
-          // State lives in the database. A 1.x data/matrix-notifications.json
-          // is imported once; set statePath to import from elsewhere.
-        },
-        retry: {
-          attempts: 3,
-          minDelayMs: 1000,
-          maxDelayMs: 30000,
-          factor: 2
-        },
-        message: {
-          format: "text"
-        },
-        threading: true
-
+        tokenEnv: "MATRIX_ACCESS_TOKEN"
       }
     }
     */
