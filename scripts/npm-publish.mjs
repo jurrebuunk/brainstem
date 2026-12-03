@@ -58,6 +58,13 @@ const flags = [
 let published = 0;
 
 for (const { dir, manifest } of packages) {
+  // A new package stays private until its first version is published
+  // by hand (docs/release.md, "A new package").
+  if (manifest.private) {
+    console.log(`skip ${manifest.name} (private)`);
+    continue;
+  }
+
   if (await exists(manifest.name, version)) {
     console.log(`skip ${manifest.name}@${version} (already published)`);
     continue;

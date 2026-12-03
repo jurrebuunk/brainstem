@@ -71,8 +71,8 @@ Check a package's setting with `npx npm@12 trust list @brainstem-dev/brainstem`.
 
 Trusted publishing can only be set up for a package that already exists. Its first version is therefore published by hand:
 
-1. Add the package (for example `plugins/<name>` with its own `package.json` at the current version), and merge it.
-2. Publish it from a checkout, with 2FA:
+1. Add the package (for example `plugins/<name>` with its own `package.json` at the current version), and merge it. Until step 2 the package has `"private": true`: `scripts/npm-publish.mjs` skips private packages, so a release from CI doesn't stop at a package npm doesn't trust yet. The Docker image and the chart include it either way.
+2. Remove `"private": true`, and publish it from a checkout, with 2FA:
 
    ```sh
    npm login

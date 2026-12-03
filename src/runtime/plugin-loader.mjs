@@ -30,6 +30,7 @@ export const BUILTIN_PLUGINS = [
   "agentos-runner",
   "email-imap",
   "github-issues",
+  "hermes",
   "http-health",
   "http-json",
   "log-decisions",
