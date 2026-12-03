@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.7.0 — 2026-12-03
 
 **Breaking:** the Matrix destination `room` is removed, together with its alert notifications: repeat suppression, recovery messages, notification state and the 1.x state file import. Use `message`. To upgrade, change `destination: "room"` to `"message"`, and remove `notify`, `message`, `threading` and `template` from its config ([Matrix Messages](docs/matrix-destination.md#upgrading-from-the-room-destination)).
 
