@@ -20,16 +20,30 @@
   --fw-mark: rgb(201 138 162 / .28);
 
   /* Node and edge colours on the flow canvas. */
-  --bs-core: var(--fw-accent);
+  --bs-core: #db2777;
+  --bs-on-core: #ffffff;
   --bs-core-bg: #2a1f23;
   --bs-core-border: #5a3a47;
-  --bs-input: #8aa1a8;
+  --bs-input: #38bdf8;
+  --bs-on-input: #082f49;
+  --bs-input-idle: #2563eb;
   --bs-input-bg: var(--fw-info-bg);
   --bs-input-border: var(--fw-info-border);
-  --bs-destination: var(--fw-success);
+  --bs-destination: #0f7a5a;
+  --bs-on-destination: #ffffff;
+  --bs-dead: #34d399;
+  --bs-on-dead: #052e1f;
+  --bs-retrying: var(--fw-warning);
+  --bs-status-idle: #a1a1aa;
+  --bs-node-bg: #1c1c1c;
+  --bs-node-border: #2a2a2a;
+  --bs-node-border-hover: #3a3a3a;
+  --bs-row-hover: #242424;
+  --bs-row-selected: #262626;
+  --bs-column-label: #71717a;
   --bs-destination-bg: var(--fw-success-bg);
   --bs-destination-border: var(--fw-success-border);
-  --bs-edge-idle: var(--fw-border-strong);
+  --bs-edge-idle: #3f3f46;
   --bs-grid: rgb(154 149 149 / .16);
   /* Sixth chart series: a muted violet in the same register. */
   --bs-violet: #a99cc4;
@@ -43,9 +57,22 @@
   --fw-focus: #9c4f6c;
   --fw-mark: rgb(156 79 108 / .16);
 
+  --bs-core: #be185d;
   --bs-core-bg: #f9eff3;
   --bs-core-border: #ebcbd7;
-  --bs-input: #4b6670;
+  --bs-input: #0284c7;
+  --bs-on-input: #ffffff;
+  --bs-input-idle: #1d4ed8;
+  --bs-dead: #047857;
+  --bs-on-dead: #ffffff;
+  --bs-status-idle: #71717a;
+  --bs-node-bg: var(--fw-surface);
+  --bs-node-border: var(--fw-border);
+  --bs-node-border-hover: var(--fw-border-strong);
+  --bs-row-hover: var(--fw-surface-2);
+  --bs-row-selected: var(--fw-surface-2);
+  --bs-column-label: #6b6b73;
+  --bs-edge-idle: #c4c4cc;
   --bs-grid: rgb(98 92 92 / .16);
   --bs-violet: #6a5d8c;
 }
@@ -515,221 +542,295 @@ pre,
   color: var(--fw-muted) !important;
 }
 
-.react-flow__node {
-  width: 260px;
+/*
+ * Flow nodes (flow/model.js): one node per plugin with a row per
+ * configured id, the core pool, column labels and the redirect lane.
+ * Row and header heights match HEADER_HEIGHT / ROW_HEIGHT in the
+ * model, which places the connection points.
+ */
+.react-flow__node-pluginNode,
+.react-flow__node-coreNode,
+.react-flow__node-columnLabel,
+.react-flow__node-laneNode {
+  cursor: default;
 }
 
-.node-card {
+.plugin-node,
+.core-node {
   position: relative;
-  width: 260px;
-  overflow: visible;
-  border: 1px solid var(--fw-border);
-  border-radius: var(--fw-r-md);
-  background: var(--fw-surface);
+  box-sizing: border-box;
+  border: 1px solid var(--bs-node-border);
+  border-radius: 6px;
+  background: var(--bs-node-bg);
   color: var(--fw-text);
-  padding: 40px 16px 14px;
-  transition: border-color var(--fw-motion-normal) var(--fw-easing);
 }
 
-/* Type strip: tinted and quiet when idle, filled while active. */
-.node-header {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 28px;
+.plugin-node {
+  width: 260px;
+}
+
+.plugin-node-header,
+.core-node-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--fw-border);
-  border-radius: calc(var(--fw-r-md) - 1px) calc(var(--fw-r-md) - 1px) 0 0;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 36px;
+  border-radius: 5px 5px 0 0;
   padding: 0 12px;
-  font-size: 12px;
-  font-weight: 500;
-  text-transform: capitalize;
-  transition: background-color var(--fw-motion-normal) var(--fw-easing), color var(--fw-motion-normal) var(--fw-easing);
 }
 
-.node-header span:last-child {
-  font-family: var(--fw-mono);
-  font-size: 11px;
-  text-transform: none;
-}
+.plugin-input .plugin-node-header { background: var(--bs-input); color: var(--bs-on-input); }
+.plugin-destination .plugin-node-header { background: var(--bs-destination); color: var(--bs-on-destination); }
+.core-node-header { background: var(--bs-core); color: var(--bs-on-core); font-size: 13px; font-weight: 600; }
 
-.node-input .node-header { background: var(--bs-input-bg); border-color: var(--bs-input-border); color: var(--bs-input); }
-.node-core .node-header { background: var(--bs-core-bg); border-color: var(--bs-core-border); color: var(--bs-core); }
-.node-destination .node-header { background: var(--bs-destination-bg); border-color: var(--bs-destination-border); color: var(--bs-destination); }
-
-.node-input.is-active { border-color: var(--bs-input); }
-.node-input.is-active .node-header { background: var(--bs-input); border-color: var(--bs-input); color: var(--fw-on-accent); }
-.node-core.is-active { border-color: var(--bs-core); }
-.node-core.is-active .node-header { background: var(--bs-core); border-color: var(--bs-core); color: var(--fw-on-accent); }
-.node-destination.is-active { border-color: var(--bs-destination); }
-.node-destination.is-active .node-header { background: var(--bs-destination); border-color: var(--bs-destination); color: var(--fw-on-accent); }
-
-.react-flow__node.selected .node-card {
-  outline: 2px solid var(--fw-focus);
-  outline-offset: 2px;
-}
-
-.node-title {
+.plugin-node-name {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fw-heading);
-  font-size: 15px;
+  font-family: var(--fw-mono);
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: -.01em;
-}
-
-.node-subtitle {
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-top: 2px;
-  color: var(--fw-muted);
-  font-size: 12px;
 }
 
-.node-meta {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  margin-top: 12px;
+.plugin-node-tag {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
 }
 
-.node-meta span {
-  min-width: 0;
-  border: 1px solid var(--fw-border);
-  border-radius: var(--fw-r-sm);
-  background: var(--fw-input);
-  padding: 6px 8px;
-  color: var(--fw-muted);
-  font-size: 11px;
+.plugin-node-rows {
+  padding: 4px 0;
 }
 
-.node-meta strong {
-  display: block;
-  overflow: hidden;
-  margin-bottom: 1px;
-  color: var(--fw-heading);
-  font-family: var(--fw-mono);
+.plugin-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--fw-text);
+  padding: 0 14px;
   font-size: 13px;
-  font-weight: 400;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--fw-motion-fast, .12s) var(--fw-easing, ease);
 }
 
-.node-footnote {
-  overflow: hidden;
-  margin-top: 10px;
-  color: var(--fw-muted);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.plugin-row:hover { background: var(--bs-row-hover); }
+.plugin-row.is-selected { background: var(--bs-row-selected); }
+.plugin-input .plugin-row.is-selected { box-shadow: inset 2px 0 0 var(--bs-input); }
+.plugin-destination .plugin-row.is-selected { box-shadow: inset 2px 0 0 var(--bs-destination); }
+.plugin-destination .plugin-row.status-dead.is-selected { box-shadow: inset 2px 0 0 var(--bs-dead); }
+
+.plugin-row:focus-visible,
+.core-node:focus-visible {
+  outline: 2px solid var(--fw-focus);
+  outline-offset: -2px;
 }
 
-.react-flow__handle.node-handle {
-  width: 10px !important;
-  height: 10px !important;
+.plugin-row-label {
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-row-last {
+  flex: none;
+  color: var(--fw-muted);
+  font-family: var(--fw-mono);
+  font-size: 11px;
+}
+
+.plugin-row-badge {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 18px;
+  border-radius: 3px;
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.badge-dead { background: var(--bs-dead); color: var(--bs-on-dead); }
+.badge-retrying { border: 1px solid var(--bs-retrying); color: var(--bs-retrying); }
+
+.status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bs-status-idle);
+}
+
+.status-dot.kind-input { background: var(--bs-input-idle); }
+.status-dot.kind-input.status-polling { background: var(--bs-input); }
+.status-dot.kind-destination.status-running { background: var(--bs-destination); }
+.status-dot.kind-core.status-deciding { background: var(--bs-core); }
+.status-dot.status-retrying,
+.status-dot.status-degraded { background: var(--bs-retrying); }
+.status-dot.status-dead,
+.status-dot.status-offline { background: var(--bs-dead); }
+
+.core-node {
+  width: 220px;
+  height: 120px;
+  cursor: pointer;
+}
+
+.core-node:hover { border-color: var(--bs-node-border-hover); }
+.core-node.is-selected,
+.core-node.is-active { border-color: var(--bs-core); }
+
+.core-node-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+}
+
+.core-node-summary {
+  color: var(--fw-text);
+  font-size: 13px;
+}
+
+.core-node-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fw-muted);
+  font-family: var(--fw-mono);
+  font-size: 11px;
+}
+
+.core-node-footnote {
+  color: var(--bs-retrying);
+  font-size: 11px;
+}
+
+/* Connection points: small squares, edged with the canvas colour. */
+.react-flow__handle.flow-port {
+  width: 10px;
+  min-width: 0;
+  height: 10px;
   min-height: 0;
-  border: 2px solid var(--fw-bg) !important;
-  border-radius: var(--fw-r-full) !important;
-  box-shadow: 0 0 0 1px var(--fw-border-strong);
+  border: 2px solid var(--fw-bg);
+  border-radius: 2px;
+  background: var(--bs-edge-idle);
 }
 
-.node-input .react-flow__handle.node-handle {
-  background: var(--bs-input-border) !important;
-  color: var(--bs-input);
+.react-flow__handle.flow-port.port-input { background: var(--bs-input); }
+.react-flow__handle.flow-port.port-destination { background: var(--bs-destination); }
+.react-flow__handle.flow-port.port-destination.status-dead { background: var(--bs-dead); }
+.react-flow__handle.flow-port.port-core,
+.react-flow__handle.flow-port.port-redirect { background: var(--bs-core); }
+
+.flow-column-label {
+  color: var(--bs-column-label);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
-.node-core .react-flow__handle.node-handle {
-  background: var(--bs-core-border) !important;
-  color: var(--bs-core);
+.redirect-lane {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 1px dashed var(--bs-node-border-hover);
+  border-radius: 6px;
+  pointer-events: none;
 }
 
-.node-destination .react-flow__handle.node-handle {
-  background: var(--bs-destination-border) !important;
-  color: var(--bs-destination);
-}
-
-.node-input.is-active .react-flow__handle.node-handle,
-.node-input .react-flow__handle.node-handle.is-handle-active {
-  background: var(--bs-input) !important;
-  color: var(--bs-input) !important;
-}
-
-.node-core .react-flow__handle.node-handle.is-handle-active,
-.node-core .react-flow__handle.node-handle.stacked-handle.is-handle-active,
-.node-core.is-active .react-flow__handle.node-handle.stacked-handle.is-handle-active {
-  background: var(--bs-core) !important;
-  color: var(--bs-core) !important;
-}
-
-.node-destination.is-active .react-flow__handle.node-handle,
-.node-destination .react-flow__handle.node-handle.is-handle-active {
-  background: var(--bs-destination) !important;
-  color: var(--bs-destination) !important;
-}
-
-.node-core .react-flow__handle-left.stacked-handle {
-  left: 0 !important;
-  transform: translate(-55%, -50%);
-}
-
-.node-core .react-flow__handle-right.stacked-handle {
-  right: 0 !important;
-  transform: translate(55%, -50%);
+.redirect-lane span {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  color: var(--fw-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
 }
 
 .react-flow__edge-path {
   transition: stroke var(--fw-motion-normal) var(--fw-easing), stroke-width var(--fw-motion-normal) var(--fw-easing);
 }
 
-.react-flow__edge.edge-active .react-flow__edge-path {
+.react-flow__edge.edge-active:not(.edge-dead) .react-flow__edge-path {
   stroke-dasharray: 8 6;
 }
 
-/* Handoffs: a transient pill node right of the destination. */
-.react-flow__node-handoffPill {
-  width: auto;
+.react-flow__edge-redirect .react-flow__edge-path.redirect-edge-path {
+  stroke: var(--bs-core) !important;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+  stroke-linecap: round;
 }
 
-.handoff-pill-slot {
-  position: relative;
+.react-flow__edge-redirect.edge-active .react-flow__edge-path.redirect-edge-path,
+.react-flow__edge-redirect.edge-selected .react-flow__edge-path.redirect-edge-path {
+  stroke-width: 2;
+}
+
+.redirect-edge-arrow {
+  fill: none;
+  stroke: var(--bs-core);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.redirect-pill {
+  position: absolute;
   display: flex;
   align-items: center;
-  height: 100%;
-}
-
-/* Destination nodes have a fixed height in the graph (flow/model.js). */
-.react-flow__node .node-card.node-destination {
-  box-sizing: border-box;
-  height: 100%;
-}
-
-.handoff-pill {
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  height: 44px;
-  border: 1px solid var(--bs-core-border);
-  border-radius: var(--fw-r-full);
-  background: var(--bs-core-bg);
+  gap: 6px;
+  height: 22px;
+  border: 1px solid var(--bs-core);
+  border-radius: 11px;
+  background: var(--fw-bg);
   color: var(--bs-core);
-  padding: 0 20px;
-  font-size: 14px;
+  padding: 0 10px;
+  font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
+  pointer-events: none;
 }
 
-.react-flow__handle.node-handle.handoff-handle {
-  background: var(--bs-core) !important;
+.redirect-pill .fw-icon {
+  font-size: 13px;
 }
 
-.react-flow__handle.node-handle.handoff-handle.is-hidden {
-  visibility: hidden;
+.redirect-pill.is-active {
+  background: var(--bs-core);
+  color: var(--bs-on-core);
+}
+
+.redirect-caption {
+  position: absolute;
+  color: var(--bs-core);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  pointer-events: none;
 }
 
 /* Floating layers over the canvas: the only shadows besides dialogs. */
