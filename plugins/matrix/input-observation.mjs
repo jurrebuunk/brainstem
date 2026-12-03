@@ -1,3 +1,5 @@
+import { minimumDecisionFor } from "./input-config.mjs";
+
 /*
  * One observation per Matrix message.
  *
@@ -8,7 +10,7 @@
  *   data     the message itself: room, sender, body, ids, link
  *   facts    context: the earlier messages, for destinations (the
  *            decision does not read facts); minimum_decision when
- *            configured
+ *            configured and the message isn't one of its exceptions
  */
 export function toMessageObservation(ctx, matrix, {
   room,
@@ -52,8 +54,11 @@ export function toMessageObservation(ctx, matrix, {
     facts.context = contextEntries;
   }
 
-  if (matrix.minimumDecision) {
-    facts.minimum_decision = matrix.minimumDecision;
+  const minimum =
+    minimumDecisionFor(matrix.minimumDecision, body);
+
+  if (minimum) {
+    facts.minimum_decision = minimum;
   }
 
   return ctx.observation({

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.0 — 2026-12-03
+
+- **Decision profiles** ([Decision profiles](docs/configuration.md#decision-profiles)): `profiles` holds named sets of policy and questions, and an input or destination entry picks one with `profile`. A profile overrides policy sections and questions one by one over the top-level `policy` and `laya`. Observations from that input, or handed back by that destination, are decided with it. Decisions carry `profile`, each profile has its own decision cache, and an unknown `profile` fails config validation. Without profiles nothing changes.
+- **Matrix input:** `minimumDecision` also takes `{ decision, except }`. Messages that are only one of the `except` phrases ("ok", "thanks"; case, punctuation and emoji ignored) get no floor. Together with a profile whose thresholds are above 1, this dispatches every chat message except bare acknowledgements ([Matrix Input](docs/matrix-input.md#deciding-on-chat-messages)).
+
 ## 2.4.0 — 2026-12-03
 
 Matrix as input, and a Flow page with one node per plugin.

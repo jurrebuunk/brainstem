@@ -65,7 +65,9 @@ context.mode       // "decision" (default) or "output"
 startFromNow       // default: true; don't emit history on the first poll
 maxMessages        // default: 20 per room per poll; the rest follow next poll
 maxBodyLength      // default: 2000 characters per message body
-minimumDecision    // optional floor: "queue", "dispatch", "escalate"
+minimumDecision    // optional floor: "queue", "dispatch", "escalate",
+                   // or { decision, except: ["ok", "thanks"] }: no floor for
+                   // messages that are only one of those phrases
 pageSize           // default: 50 events per /messages request
 maxPages           // default: 10 requests per room per poll
 timeoutMs          // default: 10000 per request
@@ -162,6 +164,42 @@ The input skips edits and redacted messages. It strips quoted reply fallbacks fr
 The checkpoint stores the last message seen per room: `{ rooms: { "<roomId>": { eventId, ts } } }`. Each poll pages backwards through `/messages` until it reaches that message, plus far enough for the context. If it doesn't get there within `maxPages`, it logs a warning and the older messages are skipped.
 
 If a room can't be resolved or read (not joined, unknown alias), the input logs a warning and goes on with the other rooms. The poll fails only when every room fails, and then the runtime retries it.
+
+## Deciding on chat messages
+
+The default questions ask whether an observation is a technical problem, so most chat messages are decided `ignore`. Asking Laya "is this an acknowledgement or a real message?" instead doesn't work reliably either: in tests against Laya, short messages such as "ok", "nice" and "can you check…" scored too close together.
+
+To dispatch every message except bare acknowledgements, decide it with the input instead:
+
+```js
+profiles: {
+  // Laya never raises a chat message itself (thresholds above 1),
+  // so the input's floor alone decides.
+  chat: {
+    policy: {
+      dispatch: { attention: 1.1, actionable: 1.1 },
+      queue: { actionable: 1.1, severity: 5 },
+      actionableQueue: { actionable: 1.1 }
+    }
+  }
+},
+
+inputs: [{
+  id: "matrix-dm",
+  module: "@brainstem-dev/plugin-matrix/input",
+  input: "messages",
+  profile: "chat",
+  config: {
+    // ...
+    minimumDecision: {
+      decision: "dispatch",
+      except: ["ok", "oke", "okay", "k", "thanks", "thank you", "thx", "ty", "got it", "cool", "nice"]
+    }
+  }
+}]
+```
+
+Every message gets a `dispatch` floor, except a message that is only one of the `except` phrases. Matching ignores case, punctuation and emoji, so "Thanks!" and "ok 👍" match. Those messages get no floor, and the `chat` profile decides them `ignore`. Laya still picks the `route` of dispatched messages. See [decision profiles](configuration.md#decision-profiles).
 
 ## Routing
 

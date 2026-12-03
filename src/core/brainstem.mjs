@@ -41,6 +41,13 @@ export class Brainstem {
 
     this.laya = null;
 
+    /*
+     * Merged policy and questions per profile
+     * name, for the current config.
+     */
+    this.profileSettings =
+      new Map();
+
     this.records =
       store ?? new MemoryRecordStore();
 
@@ -200,6 +207,9 @@ export class Brainstem {
     this.cacheKey =
       cacheKeyOf(this.config);
 
+    this.profileSettings =
+      new Map();
+
     if (!this.laya) return;
 
     if (
@@ -211,6 +221,70 @@ export class Brainstem {
     await this.laya.close();
     this.laya = null;
     await this.#loadLaya();
+  }
+
+
+  /*
+   * Policy, questions and cache key for one
+   * observation. A profile's policy sections
+   * and questions replace the config's own
+   * one by one; what it leaves out comes from
+   * the config. Its cache key differs, so a
+   * decision made under another profile is
+   * not reused.
+   */
+  #settingsFor(name) {
+    if (!name) {
+      return {
+        name: null,
+        policy: this.config.policy,
+        questions: this.config.laya.questions,
+        cacheKey: this.cacheKey
+      };
+    }
+
+    const cached =
+      this.profileSettings.get(name);
+
+    if (cached) return cached;
+
+    const profile =
+      this.config.profiles?.[name];
+
+    if (!profile) {
+      throw new Error(
+        `Unknown decision profile '${name}' (config.profiles)`
+      );
+    }
+
+    const policy =
+      mergePolicy(
+        this.config.policy,
+        profile.policy
+      );
+
+    const questions = {
+      ...this.config.laya.questions,
+      ...(profile.laya?.questions ?? {})
+    };
+
+    const settings = {
+      name,
+      policy,
+      questions,
+      cacheKey: cacheKeyOf({
+        ...this.config,
+        policy,
+        laya: {
+          ...this.config.laya,
+          questions
+        }
+      })
+    };
+
+    this.profileSettings.set(name, settings);
+
+    return settings;
   }
 
 
@@ -237,7 +311,13 @@ export class Brainstem {
   }
 
 
-  process(observation) {
+  /*
+   * options.profile: a name from
+   * config.profiles. Its policy and questions
+   * are merged over the config's own for this
+   * observation (docs/configuration.md#decision-profiles).
+   */
+  process(observation, { profile = null } = {}) {
     /*
      * Clone immediately.
      *
@@ -265,7 +345,8 @@ export class Brainstem {
         .catch(() => {})
         .then(() =>
           this.#process(
-            input
+            input,
+            this.#settingsFor(profile)
           )
         );
 
@@ -299,7 +380,7 @@ export class Brainstem {
   }
 
 
-  async #process(observation) {
+  async #process(observation, settings) {
     if (!this.laya) {
       throw new Error(
         "Brainstem has not been started"
@@ -336,7 +417,7 @@ export class Brainstem {
       existing?.fingerprint ===
         fingerprint &&
       existing.cache_key ===
-        this.cacheKey
+        settings.cacheKey
     ) {
       await this.records.touch(
         payload.id,
@@ -368,7 +449,8 @@ export class Brainstem {
      */
     const evaluation =
       await this.#queueEvaluation(
-        payload
+        payload,
+        settings
       );
 
 
@@ -377,6 +459,7 @@ export class Brainstem {
       fingerprint,
       existing,
       evaluation,
+      settings,
       now
     });
   }
@@ -409,6 +492,7 @@ export class Brainstem {
     fingerprint,
     existing,
     evaluation,
+    settings,
     now
   }) {
     const payload =
@@ -432,7 +516,8 @@ export class Brainstem {
           payload,
           revision,
           fingerprint,
-          evaluation
+          evaluation,
+          profile: settings.name
         });
 
       try {
@@ -444,7 +529,7 @@ export class Brainstem {
             id: payload.id,
             revision,
             fingerprint,
-            cache_key: this.cacheKey,
+            cache_key: settings.cacheKey,
 
             observation:
               structuredClone(
@@ -492,7 +577,7 @@ export class Brainstem {
           previous?.fingerprint ===
             fingerprint &&
           previous.cache_key ===
-            this.cacheKey
+            settings.cacheKey
         ) {
           return structuredClone(
             previous.decision
@@ -511,7 +596,8 @@ export class Brainstem {
    * questions of an observation stay together.
    */
   async #queueEvaluation(
-    observation
+    observation,
+    settings
   ) {
     while (
       this.evaluations.size >=
@@ -524,7 +610,8 @@ export class Brainstem {
 
     const run =
       this.#evaluate(
-        observation
+        observation,
+        settings
       );
 
     this.evaluations.add(run);
@@ -546,10 +633,11 @@ export class Brainstem {
    * #queueEvaluation) until it returns.
    */
   async #evaluate(
-    observation
+    observation,
+    settings
   ) {
-    const policy =
-      this.config.policy;
+    const { policy, questions } =
+      settings;
 
 
     /*
@@ -558,13 +646,15 @@ export class Brainstem {
     const attentionAnswer =
       await this.#ask(
         observation,
-        "attention"
+        "attention",
+        questions
       );
 
     const actionableAnswer =
       await this.#ask(
         observation,
-        "actionable"
+        "actionable",
+        questions
       );
 
 
@@ -631,9 +721,10 @@ export class Brainstem {
     ) {
       const severityAnswer =
         await this.#ask(
-          observation,
-          "severity"
-        );
+        observation,
+        "severity",
+        questions
+      );
 
       judgement.severity =
         severityAnswer.score;
@@ -647,7 +738,8 @@ export class Brainstem {
     const result =
       this.#decide(
         observation,
-        judgement
+        judgement,
+        policy
       );
 
 
@@ -664,9 +756,10 @@ export class Brainstem {
     ) {
       const routeAnswer =
         await this.#ask(
-          observation,
-          "route"
-        );
+        observation,
+        "route",
+        questions
+      );
 
       judgement.route =
         routeAnswer.choice;
@@ -699,13 +792,13 @@ export class Brainstem {
    */
   async #ask(
     observation,
-    questionName
+    questionName,
+    questions
   ) {
     const question =
-      this.config.laya
-        .questions[
-          questionName
-        ];
+      questions[
+        questionName
+      ];
 
 
     const state = {
@@ -750,10 +843,9 @@ export class Brainstem {
    */
   #decide(
     observation,
-    judgement
+    judgement,
+    policy
   ) {
-    const policy =
-      this.config.policy;
 
     let decision;
     let reason;
@@ -904,11 +996,28 @@ export class Brainstem {
  * Decision envelope for one evaluation.
  */
 
+function mergePolicy(base = {}, override = {}) {
+  const merged = {
+    ...base
+  };
+
+  for (const [section, values] of Object.entries(override)) {
+    merged[section] = {
+      ...(base[section] ?? {}),
+      ...values
+    };
+  }
+
+  return merged;
+}
+
+
 function decisionOf({
   payload,
   revision,
   fingerprint,
-  evaluation
+  evaluation,
+  profile = null
 }) {
   return {
     version: VERSION,
@@ -947,6 +1056,10 @@ function decisionOf({
 
       reason:
         evaluation.policy.reason,
+
+      // Only for observations decided under
+      // a profile (config.profiles).
+      ...(profile ? { profile } : {}),
 
       timestamp:
         new Date().toISOString()
