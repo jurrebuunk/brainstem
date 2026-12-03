@@ -76,14 +76,7 @@ export function normalizeInputConfig(config) {
     );
   }
 
-  if (
-    config.minimumDecision !== undefined &&
-    !DECISIONS.includes(config.minimumDecision)
-  ) {
-    throw new Error(
-      `Matrix input config.minimumDecision must be one of ${DECISIONS.join(", ")}`
-    );
-  }
+  
 
   return {
     homeserver,
@@ -100,8 +93,73 @@ export function normalizeInputConfig(config) {
     pageSize,
     maxPages,
     timeoutMs,
-    minimumDecision: config.minimumDecision ?? null
+    minimumDecision: normalizeMinimumDecision(config.minimumDecision)
   };
+}
+
+/*
+ * minimumDecision: "dispatch"
+ * minimumDecision: { decision: "dispatch", except: ["ok", "thanks"] }
+ *
+ * Messages that are only one of the `except` phrases get no floor,
+ * so the core decides on them alone. Phrases match the whole message,
+ * ignoring case, punctuation and emoji ("Thanks!" is "thanks").
+ */
+function normalizeMinimumDecision(value) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  const { decision, except = [] } =
+    typeof value === "string"
+      ? { decision: value }
+      : value;
+
+  if (!DECISIONS.includes(decision)) {
+    throw new Error(
+      `Matrix input config.minimumDecision must be one of ${DECISIONS.join(", ")}, or { decision, except }`
+    );
+  }
+
+  if (
+    !Array.isArray(except) ||
+    except.some(phrase => typeof phrase !== "string")
+  ) {
+    throw new Error(
+      "Matrix input config.minimumDecision.except must be an array of phrases"
+    );
+  }
+
+  return {
+    decision,
+    except: new Set(
+      except
+        .map(normalizePhrase)
+        .filter(Boolean)
+    )
+  };
+}
+
+function normalizePhrase(text) {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/*
+ * The floor for one message body, or null.
+ */
+export function minimumDecisionFor(minimumDecision, body) {
+  if (
+    !minimumDecision ||
+    minimumDecision.except.has(normalizePhrase(body))
+  ) {
+    return null;
+  }
+
+  return minimumDecision.decision;
 }
 
 function normalizeRooms(rooms) {

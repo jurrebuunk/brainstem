@@ -375,6 +375,32 @@ test("minimumDecision sets the deterministic floor", async () => {
   assert.equal(observations[0].payload.facts.minimum_decision, "queue");
 });
 
+test("minimumDecision.except leaves acknowledgements without a floor", async () => {
+  const server = homeserver({
+    rooms: {
+      [OPS]: opsRoom([
+        message("a", "@alice:test", "Thanks!"),
+        message("b", "@alice:test", "ok 👍"),
+        message("c", "@alice:test", "  Thank   you. "),
+        message("d", "@alice:test", "ok", { msgtype: "m.emote" }),
+        message("e", "@alice:test", "> <@bob:test> done\n\nok", { "m.relates_to": { "m.in_reply_to": { event_id: "$x" } } }),
+        message("f", "@alice:test", "ok, can you restart the backup?"),
+        message("g", "@alice:test", "hey whats up")
+      ])
+    }
+  });
+
+  const { observations } = await poll(server, {
+    startFromNow: false,
+    minimumDecision: { decision: "dispatch", except: ["ok", "thanks", "Thank you!"] }
+  });
+
+  assert.deepEqual(
+    observations.map(observation => observation.payload.facts.minimum_decision ?? null),
+    [null, null, null, null, null, "dispatch", "dispatch"]
+  );
+});
+
 test("config validation", () => {
   const base = { homeserver: "https://matrix.test", accessToken: "secret" };
 
@@ -384,6 +410,7 @@ test("config validation", () => {
   assert.throws(() => normalizeInputConfig({ ...base, rooms: [OPS], context: { mode: "both" } }), /context.mode/);
   assert.throws(() => normalizeInputConfig({ ...base, rooms: [OPS], senders: { allow: "x" } }), /senders.allow/);
   assert.throws(() => normalizeInputConfig({ ...base, rooms: [OPS], minimumDecision: "panic" }), /minimumDecision/);
+  assert.throws(() => normalizeInputConfig({ ...base, rooms: [OPS], minimumDecision: { decision: "dispatch", except: "ok" } }), /minimumDecision.except/);
   assert.throws(() => normalizeInputConfig({ rooms: [OPS], accessToken: "x" }), /Matrix input requires config.homeserver/);
 
   const normalized = normalizeInputConfig({ ...base, dms: true, context: 4 });

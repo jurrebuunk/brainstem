@@ -253,3 +253,35 @@ test("the runtime decides with the profile of the input, or of the destination f
     ["report:echo:1", "lenient"]
   ]);
 });
+
+test("a profile with thresholds above 1 leaves the decision to minimum_decision", async () => {
+  const chat = {
+    policy: {
+      dispatch: { attention: 1.1, actionable: 1.1 },
+      queue: { actionable: 1.1, severity: 5 },
+      actionableQueue: { actionable: 1.1 }
+    },
+    // Laya would say yes to everything.
+    laya: { questions: { attention: question("noul", 1), actionable: question("noul", 1), severity: question("score", 4) } }
+  };
+  const settings = { ...config, profiles: { chat } };
+
+  assert.deepEqual(validateConfigSpec(settings), []);
+
+  const brainstem = new Brainstem(settings, { layaModule: LAYA });
+  await brainstem.start();
+
+  try {
+    const ack = await brainstem.process(observation("ack"), { profile: "chat" });
+    assert.equal(ack.payload.decision, "ignore");
+
+    const floored = observation("msg");
+    floored.payload.facts = { minimum_decision: "dispatch" };
+    const message = await brainstem.process(floored, { profile: "chat" });
+    assert.equal(message.payload.decision, "dispatch");
+    assert.equal(message.payload.route, "infrastructure", "Laya still picks the route");
+  }
+  finally {
+    await brainstem.close();
+  }
+});

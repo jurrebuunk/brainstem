@@ -313,20 +313,16 @@ A profile is a named set of policy and questions. An input picks one with `profi
 
 ```js
 profiles: {
-  chat: {
-    comment: "Messages to the assistant",
+  // Security feeds: ask a security question, and queue more readily.
+  security: {
     policy: {
-      dispatch: { attention: 0.6, actionable: 0.5 }
+      queue: { actionable: 0.4, severity: 1 }
     },
     laya: {
       questions: {
         attention: {
           type: "noul",
-          instructions: "Does this message ask or tell the assistant something it should respond to? A bare acknowledgement or thanks (ok, thanks, thank you) scores very low."
-        },
-        actionable: {
-          type: "noul",
-          instructions: "Can the assistant usefully answer, do or look into what the message asks? A bare acknowledgement scores very low."
+          instructions: "Does this event show unauthorized access, an attack or a weakening of security?"
         }
       }
     }
@@ -334,11 +330,12 @@ profiles: {
 },
 
 inputs: [
-  { id: "dm-jurre", module: "@brainstem-dev/plugin-matrix/input", input: "messages", profile: "chat", config: { ... } }
+  { id: "auth-log", module: "@brainstem-dev/plugin-log-file", input: "lines", profile: "security", config: { ... } }
 ]
 ```
 
-- **Merging:** a profile overrides one policy section (`dispatch`, `queue`, `actionableQueue`) or one question at a time. Everything it leaves out comes from the top-level `policy` and `laya.questions`. In the example, `severity` and `route` stay the global questions.
+- **Merging:** a profile overrides one policy section (`dispatch`, `queue`, `actionableQueue`) or one question at a time. Everything it leaves out comes from the top-level `policy` and `laya.questions`. In the example, `actionable`, `severity` and `route` stay the global questions.
+- **Thresholds above 1:** Laya's answers are between 0 and 1, so a threshold above 1 can't be reached. A profile with `dispatch`, `queue` and `actionableQueue` all above 1 never raises anything by itself, and only an input's `minimum_decision` does (see [Matrix input: chat messages](matrix-input.md#deciding-on-chat-messages)).
 - **Defaults:** inputs without a `profile` use the top-level `policy` and `laya` as before.
 - **Handoffs:** a destination entry can also have a `profile`. The observations it hands back to the core (`ctx.emit`) are decided with that profile.
 - **Records:** decisions made under a profile carry `profile` in the decision payload. Each profile has its own decision cache, so the same observation decided under another profile is evaluated again.
@@ -346,3 +343,5 @@ inputs: [
 - **Changes:** changing a profile takes effect on the next decision (hot reload), like `policy` and `laya`.
 
 `facts.minimum_decision` from an input still applies on top of any profile.
+
+Check new questions against real examples before relying on them. Laya reads short, bounded questions, and fine distinctions can score close together.
