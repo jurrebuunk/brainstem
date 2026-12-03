@@ -56,6 +56,10 @@ spec:
         timeoutMs: 120000
         # Requests in flight per core pod.
         concurrency: 4
+    # Plugin secrets as env vars (tokenEnv in the pipeline config):
+    # MATRIX_BITCH_TOKEN for the dm-jurre Matrix input.
+    envFrom:
+      - secretRef: { name: brainstem-matrix }
     api:
       replicas: 2
       cookieSecure: true # TLS ends at Traefik / Cloudflare

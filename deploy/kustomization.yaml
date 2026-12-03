@@ -10,6 +10,7 @@ resources:
   - database.yaml
   - oidc.sops.yaml
   - laya.sops.yaml
+  - matrix.sops.yaml
   - networkpolicy.yaml
   - release.yaml
 components:

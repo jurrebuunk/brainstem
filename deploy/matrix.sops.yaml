@@ -1,0 +1,35 @@
+# Matrix access token of @bitch:buunk.org for the dm-jurre input
+# (@brainstem-dev/plugin-matrix/input), read as MATRIX_BITCH_TOKEN
+# through envFrom in release.yaml.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: brainstem-matrix
+    namespace: brainstem
+type: Opaque
+stringData:
+    MATRIX_BITCH_TOKEN: ENC[AES256_GCM,data:msXSor8w4oabQoSRKNmBPIJNf2beGZF+cPIKfREcrPWgIKmMXfs9WmM=,iv:lg7Vx4NwyRuuBPfWsioUT5uvRGckeiCcahg8fdH5/qw=,tag:bH04NcNiJ9ZngMakr/6x4A==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBGRVZSVlA1aStoazd3d3VQ
+            V2xqYkhCYVRSN2NBS2ZPazBSd2d2bHltd1hVCkVBKzBHUW9OWkRzWUh1RFBNazM2
+            QjZERWt1YXdJc0pGWlJjdDVTSVJxYlkKLS0tIEhGOTNDZWVLaGdXWU5DYzRLenBG
+            aDc0MUVlUEF5UFJ3L3dnK1IrOHdjYVEKVRRuLWt1cBWsdfJXpe1W0zSrv/xfqnkG
+            nJ06QSHaRfXHStnQkVEcbXtg3I1uKt1TI08TQ0ht669W3EoJoyceCA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB4L21zV1V6L3ErSkJuSldx
+            T2EzRFNrckhUR21tVkEybGhkVE01RjV4RWhjCnNGeE9hZ0tUMWhoZ3NHTDBtdXE4
+            bWdNSnBDRWVaUUVJM0pORml5LzJxZHcKLS0tIFVVcWhDZXhoTkUrOFlSU3ZsQ1Jx
+            R1NwRWp1MU11M0xKR1pqVXlTNHpudXMKiOvVfFTkpn5yBHP3SvcixDjRHNvDsrXN
+            ls5RQGB1A1LXq4rjBA6GRt6aV4qQjVoZJBRf77dHy1rMi5oeNvQ4aw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-03T13:15:54Z"
+    mac: ENC[AES256_GCM,data:kDNx2F/zqGKU/ZtnuWCjFlmKdPLycgss2w1Cm1tma9peuK4lt/lzgbLvDwR5nYkjqzSlqhqTIyAe3eKLghGfRqxf+wHsu4L0fEYl6d7bjyvygSmifcghcy5vH+rbyScF63t5jsNvOvkGY6LWWVLI8oZpldfpL3wp+a/lbSoImLk=,iv:swLGp2wjKUQuKnPo7pFK81Jb13e47ZBSh5tqVpN9e6M=,tag:YWuZCUtJj5yqthKu+byUTg==,type:str]
+    version: 3.13.3
