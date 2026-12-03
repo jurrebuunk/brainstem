@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.6.0 — 2026-12-03
 
 - **Hermes destination** ([Hermes](docs/plugins/hermes.md)): `@brainstem-dev/plugin-hermes` sends decisions to a Hermes agent.
   - `queue` becomes a kanban task, through a kanban intake next to the agent, or by asking the agent.
