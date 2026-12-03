@@ -24,7 +24,7 @@ spec:
   chart:
     spec:
       chart: brainstem
-      version: 2.5.0
+      version: 2.6.0
       sourceRef: { kind: HelmRepository, name: brainstem }
   install: { remediation: { retries: 3 } }
   upgrade: { remediation: { retries: 3 } }
@@ -57,9 +57,15 @@ spec:
         # Requests in flight per core pod.
         concurrency: 4
     # Plugin secrets as env vars (tokenEnv in the pipeline config):
-    # MATRIX_BITCH_TOKEN for the dm-jurre Matrix input.
+    # MATRIX_BITCH_TOKEN for the dm-jurre Matrix input, HERMES_BITCH_TOKEN
+    # and HERMES_BITCH_KANBAN_TOKEN for the bitch destination.
     envFrom:
       - secretRef: { name: brainstem-matrix }
+      - secretRef: { name: brainstem-hermes }
+    # Lets the pods call Hermes agents (with the namespace label in
+    # namespace.yaml). Only the cores do; the chart labels every pod.
+    podLabels:
+      hermes.buunk.org/client: "true"
     api:
       replicas: 2
       cookieSecure: true # TLS ends at Traefik / Cloudflare

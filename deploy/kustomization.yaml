@@ -11,6 +11,7 @@ resources:
   - oidc.sops.yaml
   - laya.sops.yaml
   - matrix.sops.yaml
+  - hermes.sops.yaml
   - networkpolicy.yaml
   - release.yaml
 components:

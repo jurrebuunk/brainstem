@@ -2,3 +2,7 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: brainstem
+  labels:
+    # Hermes agents admit labelled namespaces + pods (hgd1-hermes
+    # ingress-policy.yaml); the pods get it from podLabels in release.yaml.
+    hermes.buunk.org/client: "true"

@@ -1,0 +1,37 @@
+# Tokens for the bitch destination (@brainstem-dev/plugin-hermes):
+# bitch's API_SERVER_KEY (hgd1-hermes credentials) and its kanban intake
+# token (hgd1-hermes deploy/bitch/kanban-intake.sops.yaml). Passed to the
+# pods with envFrom in release.yaml.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: brainstem-hermes
+    namespace: brainstem
+type: Opaque
+stringData:
+    HERMES_BITCH_TOKEN: ENC[AES256_GCM,data:cO8CflZmCkuCpDmO4pm+MzHRJTgWg0gOS0mQDFANy+P7GcjXTP4vFBTryg==,iv:kwLGNthNYCT2agEn0xf35KxLmEiMPHiFhOyGUQ4mrEY=,tag:qsKOmp9Tl9FByDKn7CvW7g==,type:str]
+    HERMES_BITCH_KANBAN_TOKEN: ENC[AES256_GCM,data:ZFzri4YJpXucZHpP/hBe5S5IaRfVX2CoSHsULKQPLzrQjhmXUGsZCO/NA3wPpEmUyo6pKi3eCVgmDc21Pd5Y3Q==,iv:Wj06LolyHudwMTDyTXEsF3kyYqU1ZZ0zf+/0ire2vVc=,tag:uL8VOikYf8iYjWMC9tKu1A==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA1UFNxUTZwR051enY0WTUx
+            YlovdkdNS2FZa0l3MU5aZitmbDdINjQwNGdFCk5MNEZ3SXhJejFHUzU2eUxuWG53
+            SWJLbW9INHVZYnM3N25oRWZ5R05DUGcKLS0tIHQ1akN2bXBrWGFNWkpYWDk3cFZt
+            Tk9CaTdqeFU1a2hsQmdreXA1TzE0ZmMKDRcfp+pCOCt3iB12vR5g33cKg8oweVVZ
+            Yz+qLclMG01iGBHAu2Wfoaf+oPFMSKirAdsXBPxHKCJu9IzpvG2l4g==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBmS3BYcnNxU3dxMEk1U1h1
+            bVJKaERzbmI1M3dvbkR3SGlJVlJwWWlObVM0CmxDSVdHbzhCeU1KY1pwVEZNR2lq
+            SjBRWEVqTjhJa0xyemx1bldVR0dJRlkKLS0tIGxsMVdZSHFxVFJaRDdRUEhSSVdC
+            TzBHM1hKdzVHNmdpQ0hSTldJVm0zUUEKmkI/2TJ9kE65SdkJ41WzbBuYa+NT0809
+            vCBPTlIy4VKTjcmjTgZf46brZYuKnZ9LU6VMXpZCba9s0J+zacAPfg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-03T18:28:34Z"
+    mac: ENC[AES256_GCM,data:2fq4PRDdPstAp25eyp7WzKuEr8wZI1PAPr3Xmjz20pg33A/PIP0rkukHMj4uZ+0xDzN2qOtXMCoCxL6HZtZdKIZXnrX7TwyxHQybXqLpP7W/DvuTrzxH5H5+xIIIDdXyCR1045BXRhncegO6na/g3owVR+Ae28t3ghK+IJeJUSQ=,iv:PTYvta2/3Qo6qCIYtMFcdCKIgHArkL7seDQ4ZnMDNwE=,tag:0zhQuw96cz+ms1j3bJnZrQ==,type:str]
+    version: 3.13.3
