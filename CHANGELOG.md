@@ -1,8 +1,17 @@
 # Changelog
 
-## Unreleased
+## 2.4.0 — 2026-12-03
 
-- **Matrix input** ([Matrix Input](docs/matrix-input.md)): `@brainstem-dev/plugin-matrix/input`, input `messages`, reads Matrix rooms (ids or aliases) and direct messages (`dms`: user ids or `true`) and emits one observation per new message. Options: sender filters (`senders.allow` / `senders.deny`, with `*` wildcards; the account's own messages are skipped), earlier messages as context (`context.messages`), either for the decision (`mode: "decision"`) or only for destinations in `facts.context` (`mode: "output"`), `minimumDecision`, and paging limits. End-to-end encrypted rooms are not supported yet.
+Matrix as input, and a Flow page with one node per plugin.
+
+Upgrading:
+
+- No migrations and no config changes. The Matrix destination keeps working as before; the input is a new entry point of the same package.
+
+Changes:
+
+- **Matrix input** ([Matrix Input](docs/matrix-input.md)): `@brainstem-dev/plugin-matrix/input`, input `messages`, reads Matrix rooms (ids or aliases) and direct messages (`dms`: user ids or `true`) and emits one observation per new message. Options: sender filters (`senders.allow` / `senders.deny`, with `*` wildcards; the account's own messages are skipped), earlier messages as context (`context.messages`), either for the decision (`mode: "decision"`) or only for destinations in `facts.context` (`mode: "output"`), `minimumDecision`, and paging limits. End-to-end encrypted rooms are not supported yet (#34).
+- **Flow page** ([Web UI](docs/web-ui.md)): one node per plugin, with a row per configured input or destination (status dot, last activity, `Dead`/`Retrying` badges) and its own wire to the core pool. Rows and the core open the inspector, which now updates live while open, and selecting a row highlights its wire. Destinations that hand observations back to the core get a lasting redirect wire along a lane under the graph, animated while a handoff happens, instead of the transient "handing off" pill.
 
 ## 2.3.0 — 2026-12-01
 
