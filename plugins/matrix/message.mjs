@@ -1,185 +1,86 @@
-export function matrixMessageContent(ctx, event) {
-  const body =
-    formatMessage(ctx, event);
+import { looksLikeMarkdown, markdownToHtml } from "./markdown.mjs";
 
-  const content = {
-    msgtype: "m.text",
-    body
-  };
+/*
+ * The Matrix message an observation started from, if any: its room,
+ * event and thread. Looked for in the observation itself (a Matrix
+ * input observation) and in the request an agent answered
+ * (data.hermes.request, data.request).
+ */
+export function originOf(observation) {
+  const data =
+    observation.data ?? {};
 
-  if (ctx.config.message?.format === "html") {
-    content.format = "org.matrix.custom.html";
-    content.formatted_body = toHtml(body);
+  const candidates = [
+    data,
+    data.hermes?.request?.data,
+    data.request?.data
+  ];
+
+  for (const candidate of candidates) {
+    if (typeof candidate?.roomId === "string" && candidate.roomId.startsWith("!")) {
+      return {
+        roomId: candidate.roomId,
+        eventId: typeof candidate.eventId === "string" ? candidate.eventId : null,
+        threadId: typeof candidate.threadId === "string" ? candidate.threadId : null
+      };
+    }
   }
 
-  if (
-    ctx.config.threading !== false &&
-    event.notification?.previousEventId
-  ) {
+  return null;
+}
+
+/*
+ * The text to post: with "auto", an agent's reply (data.hermes.reply)
+ * or else the observation message; otherwise a dotted path into the
+ * observation payload.
+ */
+export function textOf(matrix, observation) {
+  if (matrix.text === "auto") {
+    return observation.data?.hermes?.reply ?? observation.message ?? "";
+  }
+
+  let value = observation;
+
+  for (const part of matrix.text.split(".")) {
+    value = value?.[part];
+  }
+
+  return value === undefined || value === null
+    ? ""
+    : typeof value === "string" ? value : JSON.stringify(value, null, 2);
+}
+
+/*
+ * m.room.message content: the text (Markdown as HTML when it has any
+ * markup), as a reply to the originating message and in its thread.
+ */
+export function messageContent(matrix, text, origin) {
+  const content = {
+    msgtype: "m.text",
+    body: text
+  };
+
+  if (matrix.format === "markdown" && looksLikeMarkdown(text)) {
+    content.format = "org.matrix.custom.html";
+    content.formatted_body = markdownToHtml(text);
+  }
+
+  const replyTo =
+    matrix.reply && origin?.eventId ? origin.eventId : null;
+
+  if (matrix.thread && origin?.threadId) {
     content["m.relates_to"] = {
       rel_type: "m.thread",
-      event_id: event.notification.previousEventId,
-      is_falling_back: true
+      event_id: origin.threadId,
+      is_falling_back: !replyTo,
+      "m.in_reply_to": { event_id: replyTo ?? origin.threadId }
+    };
+  }
+  else if (replyTo) {
+    content["m.relates_to"] = {
+      "m.in_reply_to": { event_id: replyTo }
     };
   }
 
   return content;
-}
-
-export function formatMessage(ctx, event) {
-  if (typeof ctx.config.template === "function") {
-    return ctx.config.template(event);
-  }
-
-  const decision =
-    event.decision.payload;
-
-  const observation =
-    event.observation.payload;
-
-  const kind =
-    event.notification?.kind ?? "alert";
-
-  const compact =
-    ctx.config.message?.compact ?? false;
-
-  const lines = compact
-    ? compactMessage({ kind, decision, observation })
-    : fullMessage({ kind, decision, observation });
-
-  return lines.join("\n");
-}
-
-function fullMessage({ kind, decision, observation }) {
-  const descriptor =
-    descriptorFor(kind, decision.decision);
-
-  const lines = [
-    `${descriptor.icon} ${descriptor.title}: ${observation.title}`,
-    "",
-    descriptor.description,
-    "",
-    `Decision: ${decision.decision.toUpperCase()}`,
-    `Route: ${decision.route ?? "none"}`,
-    `State: ${observation.state}`,
-    `Source: ${observation.source.type}/${observation.source.name}`,
-    `Type: ${observation.type}`,
-    `Observation: ${observation.id}`
-  ];
-
-  if (decision.reason) {
-    lines.push(
-      `Reason: ${decision.reason}`
-    );
-  }
-
-  if (observation.message) {
-    lines.push(
-      "",
-      observation.message
-    );
-  }
-
-  if (observation.data?.url) {
-    lines.push(
-      "",
-      `URL: ${observation.data.url}`
-    );
-  }
-
-  if (decision.timestamp) {
-    lines.push(
-      `Time: ${decision.timestamp}`
-    );
-  }
-
-  return lines;
-}
-
-function compactMessage({ kind, decision, observation }) {
-  const descriptor =
-    descriptorFor(kind, decision.decision);
-
-  const lines = [
-    `${descriptor.icon} ${descriptor.title}: ${observation.title}`,
-    `${decision.decision.toUpperCase()} · ${decision.route ?? "no route"} · ${observation.source.type}/${observation.source.name}`
-  ];
-
-  if (observation.data?.url) {
-    lines.push(
-      observation.data.url
-    );
-  }
-
-  return lines;
-}
-
-function descriptorFor(kind, decision) {
-  if (kind === "recovery") {
-    return {
-      icon: "✅",
-      title: "Brainstem recovery",
-      description:
-        "The observation is no longer actionable. The incident appears to have recovered."
-    };
-  }
-
-  if (kind === "repeat") {
-    return {
-      icon: "🔁",
-      title: "Brainstem reminder",
-      description:
-        "This issue is still active. Brainstem is repeating the notification because the repeat interval elapsed."
-    };
-  }
-
-  if (decision === "escalate") {
-    return {
-      icon: "🧯",
-      title: "Brainstem escalation",
-      description:
-        "This observation may require human attention or intervention."
-    };
-  }
-
-  if (decision === "dispatch") {
-    return {
-      icon: "🚨",
-      title: "Brainstem alert",
-      description:
-        "This observation should be investigated now."
-    };
-  }
-
-  if (decision === "queue") {
-    return {
-      icon: "📌",
-      title: "Brainstem queued work",
-      description:
-        "This observation looks actionable, but does not require immediate attention."
-    };
-  }
-
-  return {
-    icon: "ℹ️",
-    title: "Brainstem notice",
-    description:
-      "Brainstem recorded this observation."
-  };
-}
-
-function toHtml(text) {
-  return text
-    .split("\n")
-    .map(escapeHtml)
-    .join("<br>");
-}
-
-function escapeHtml(value) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }

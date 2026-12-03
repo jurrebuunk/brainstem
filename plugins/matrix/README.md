@@ -1,6 +1,6 @@
 # @brainstem-dev/plugin-matrix
 
-Notify a Matrix room, with suppression and recovery messages, and read Matrix rooms and direct messages as input.
+Post chat messages to Matrix (replies to the message an observation came from, Markdown), and read Matrix rooms and direct messages as input.
 
 A [Brainstem](https://github.com/jurrebuunk/brainstem) destination and input plugin.
 
@@ -16,6 +16,7 @@ brainstem plugins add @brainstem-dev/plugin-matrix
 destinations: [{
   id: "my-matrix",
   module: "@brainstem-dev/plugin-matrix",
+  destination: "message",
   config: { /* see the documentation */ }
 }]
 ```

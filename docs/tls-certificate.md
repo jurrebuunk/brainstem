@@ -91,8 +91,8 @@ To send TLS alerts and recoveries to Matrix:
 destinations: [
   {
     module: "@brainstem-dev/plugin-matrix",
-    destination: "room",
-    decisions: "all",
+    destination: "message",
+    decisions: ["dispatch", "escalate"],
     sources: ["tls"],
     types: ["certificate"],
     config: {

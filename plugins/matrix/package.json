@@ -1,7 +1,7 @@
 {
   "name": "@brainstem-dev/plugin-matrix",
-  "version": "2.6.0",
-  "description": "Brainstem Matrix plugin: notify a Matrix room (destination), and read rooms and direct messages (input, at ./input).",
+  "version": "2.7.0",
+  "description": "Brainstem Matrix plugin: chat messages out (replies to the message they answer, Markdown), and rooms and direct messages in (input, at ./input).",
   "type": "module",
   "main": "index.mjs",
   "exports": {
@@ -13,11 +13,11 @@
     "client.mjs",
     "config.mjs",
     "index.mjs",
-    "input.mjs",
     "input-config.mjs",
     "input-observation.mjs",
+    "input.mjs",
+    "markdown.mjs",
     "message.mjs",
-    "notify.mjs",
     "timeline.mjs",
     "README.md"
   ],

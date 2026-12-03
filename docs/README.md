@@ -35,7 +35,7 @@ Built-in plugin pages:
 - [TLS Certificate input](tls-certificate.md)
 - [Static Observations input](plugins/static-observations.md)
 - [Log Decisions destination](plugins/log-decisions.md)
-- [Matrix destination](matrix-destination.md)
+- [Matrix messages destination](matrix-destination.md)
 - [HTTP JSON destination](plugins/http-json.md)
 - [OpenCode Runner destination](plugins/opencode-runner.md)
 - [agentOS Runner destination](plugins/agentos-runner.md)

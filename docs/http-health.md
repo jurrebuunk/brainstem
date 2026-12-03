@@ -81,8 +81,8 @@ Use destination filters to route HTTP health decisions:
 destinations: [
   {
     module: "@brainstem-dev/plugin-matrix",
-    destination: "room",
-    decisions: "all",
+    destination: "message",
+    decisions: ["dispatch", "escalate"],
     routes: ["infrastructure"],
     sources: ["http"],
     types: ["health_check"],

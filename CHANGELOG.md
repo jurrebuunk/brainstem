@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.7.0 — 2026-12-03
+
+**Breaking:** the Matrix destination `room` is removed, together with its alert notifications: repeat suppression, recovery messages, notification state and the 1.x state file import. Use `message`. To upgrade, change `destination: "room"` to `"message"`, and remove `notify`, `message`, `threading` and `template` from its config ([Matrix Messages](docs/matrix-destination.md#upgrading-from-the-room-destination)).
+
+- **Matrix `message` destination** ([Matrix Messages](docs/matrix-destination.md)): posts chat messages.
+  - **Replies:** when the observation came from a Matrix message, the post answers it (`m.in_reply_to`), in its thread if it had one. An agent's reply handed back by the Hermes destination answers the message it was asked in.
+  - **Other observations:** they go to `config.roomId`.
+  - **Formatting:** Markdown is rendered as HTML for Matrix clients, with plain text as the fallback.
+  - **Text:** `text` picks what to post: an agent's reply, the observation message, or a field.
+  - **No duplicates:** the delivery's idempotency key is the transaction id, so retries don't post twice.
+
 ## 2.6.0 — 2026-12-03
 
 - **Hermes destination** ([Hermes](docs/plugins/hermes.md)): `@brainstem-dev/plugin-hermes` sends decisions to a Hermes agent.

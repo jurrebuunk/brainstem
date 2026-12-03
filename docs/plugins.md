@@ -74,7 +74,7 @@ With the Helm chart, set `image.repository` and `image.tag` to that image. Every
 | --- | --- | --- | --- | --- |
 | Log Decisions | `@brainstem-dev/plugin-log-decisions` | yes | Print matching decisions to stdout. | [Log Decisions](plugins/log-decisions.md) |
 | HTTP JSON | `@brainstem-dev/plugin-http-json` | yes | POST output envelopes to an HTTP endpoint. | [HTTP JSON](plugins/http-json.md) |
-| Matrix | `@brainstem-dev/plugin-matrix` | yes | Send matching decisions to a Matrix room. | [Matrix](matrix-destination.md) |
+| Matrix | `@brainstem-dev/plugin-matrix` | yes | Post chat messages: replies to the Matrix message an observation came from, or to a room. | [Matrix Messages](matrix-destination.md) |
 | OpenCode Runner | `@brainstem-dev/plugin-opencode-runner` | | Run opencode for matching decisions. | [OpenCode Runner](plugins/opencode-runner.md) |
 | Hermes | `@brainstem-dev/plugin-hermes` | | Queue work on a Hermes agent's kanban board, or run it in the agent's session and watch it until done. | [Hermes](plugins/hermes.md) |
 | agentOS Runner | `@brainstem-dev/plugin-agentos-runner` | | Run a small bounded task (command or agent prompt) in an agentOS VM. | [agentOS Runner](plugins/agentos-runner.md) |

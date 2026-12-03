@@ -2,7 +2,7 @@
 
 The Matrix input reads Matrix rooms and direct messages through the Client-Server API. Every new message becomes its own observation, so the core decides on each message separately.
 
-The input ships in the same package as the [Matrix destination](matrix-destination.md), at the `./input` subpath.
+The input ships in the same package as the [Matrix messages destination](matrix-destination.md), at the `./input` subpath.
 
 ## Module
 
@@ -217,4 +217,4 @@ destinations: [
 ]
 ```
 
-Replying in Matrix from a destination is planned. The output envelope already carries `data.roomId`, `data.eventId` and `data.threadId`, which a reply destination needs.
+To answer in Matrix, the [Matrix messages destination](matrix-destination.md) replies to the message an observation came from: directly, or through an agent such as the [Hermes destination](plugins/hermes.md) with its reply handed back to the core.

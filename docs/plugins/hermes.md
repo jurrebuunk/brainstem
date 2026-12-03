@@ -132,7 +132,7 @@ data.hermes = {
 
 - **Deciding:** give this destination entry a [decision profile](../configuration.md#decision-profiles); the replies it hands back are decided with it.
 - **Re-prompting:** a reply dispatched back to this destination becomes a re-prompt in the same session ("Brainstem reviewed your previous reply…").
-- **Posting the reply:** a destination that posts it, for example in the Matrix room, finds the room in `data.hermes.request.data`.
+- **Posting the reply:** the [Matrix messages destination](../matrix-destination.md) posts it as a reply to the message it answers, which it finds in `data.hermes.request.data`.
 - **Loops:** `runtime.handoff.maxDepth` caps re-prompt loops.
 
 ## Access on Kubernetes

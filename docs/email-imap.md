@@ -75,19 +75,14 @@ To let Brainstem decide which emails are actionable and send those to Matrix:
 destinations: [
   {
     module: "@brainstem-dev/plugin-matrix",
-    destination: "room",
-    decisions: "all",
+    destination: "message",
+    decisions: ["queue", "dispatch", "escalate"],
     sources: ["email"],
     types: ["message"],
     config: {
       homeserver: "https://matrix.example.org",
       roomId: "!roomid:example.org",
-      tokenEnv: "MATRIX_ACCESS_TOKEN",
-      notify: {
-        actionableDecisions: ["queue", "dispatch", "escalate"],
-        repeatAfterMs: null,
-        onRecovery: false
-      }
+      tokenEnv: "MATRIX_ACCESS_TOKEN"
     }
   }
 ]

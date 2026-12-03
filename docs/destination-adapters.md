@@ -152,7 +152,7 @@ To migrate:
 3. Replace `event.input.plugin.name` / `event.input.entry.id` with `output.payload.input.plugin` / `output.payload.input.id`. Do the same for `destination`. These are plain strings now.
 4. Pass `ctx.idempotencyKey` to the receiving system.
 
-Config callbacks of the built-in destinations (Matrix `notificationKey(event)`, opencode-runner `titleForEvent(event)` and `promptTemplate(event)`) now receive `output.payload`. `decision`, `observation` and `pollId` are unchanged; `input` and `destination` are the plain objects shown above.
+Config callbacks of the built-in destinations (opencode-runner `titleForEvent(event)` and `promptTemplate(event)`) now receive `output.payload`. `decision`, `observation` and `pollId` are unchanged; `input` and `destination` are the plain objects shown above.
 
 ## Multiple routed destinations
 
