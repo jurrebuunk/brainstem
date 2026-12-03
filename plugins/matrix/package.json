@@ -1,25 +1,31 @@
 {
   "name": "@brainstem-dev/plugin-matrix",
-  "version": "2.3.0",
-  "description": "Brainstem destination plugin: Notify a Matrix room, with suppression and recovery messages.",
+  "version": "2.4.0",
+  "description": "Brainstem Matrix plugin: notify a Matrix room (destination), and read rooms and direct messages (input, at ./input).",
   "type": "module",
   "main": "index.mjs",
   "exports": {
     ".": "./index.mjs",
+    "./input": "./input.mjs",
     "./package.json": "./package.json"
   },
   "files": [
     "client.mjs",
     "config.mjs",
     "index.mjs",
+    "input.mjs",
+    "input-config.mjs",
+    "input-observation.mjs",
     "message.mjs",
     "notify.mjs",
+    "timeline.mjs",
     "README.md"
   ],
   "keywords": [
     "brainstem",
     "brainstem-plugin",
-    "brainstem-destination"
+    "brainstem-destination",
+    "brainstem-input"
   ],
   "brainstem": {
     "kind": "destination",

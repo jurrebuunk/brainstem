@@ -10,43 +10,58 @@ import {
  *
  *   buildFlowModel({ topology, events, nodeTotals, now }) -> {
  *     nodes, edges,          // React Flow nodes/edges
+ *     items,                 // Map: item id -> { id, data } for the inspector
  *     cores,                 // registered cores (from /api/topology)
  *     structure,             // "topology" | "events": where the nodes came from
  *     consistent,            // false when running cores loaded different configs
- *     nodeIdsFor(event)      // node ids an event belongs to (inspector, filters)
+ *     nodeIdsFor(event)      // item ids an event belongs to (inspector, filters)
  *   }
  *
+ * One graph node per plugin: an input plugin node lists its
+ * configured inputs as rows, a destination plugin node its
+ * destinations. Each row is an item ("input:<id>",
+ * "destination:<id>") with its own wire to the core and its own
+ * entry in the inspector. The core is one item too ("core").
+ * Destinations that hand observations back to the core get a
+ * redirect wire along a lane under the graph.
+ *
  * Structure comes from GET /api/topology when the backend has it
- * (nodes keyed by configured ids, independent of which core spoke
+ * (rows keyed by configured ids, independent of which core spoke
  * last). Against an older backend it falls back to the latest
  * snapshot plus the ids seen in events. Activity always comes
- * from the event stream. Node counters come from `nodeTotals`
+ * from the event stream. Counters come from `nodeTotals`
  * (GET /api/stats `nodes`, counted in the database) when given,
  * otherwise from the events at hand. No React here, so it is unit
  * tested.
  */
-const FLOW_COLUMN_GAP = 420;
-const FLOW_ROW_GAP = 205;
-const FLOW_CORE_X = FLOW_COLUMN_GAP;
-const FLOW_DESTINATION_X = FLOW_COLUMN_GAP * 2;
 const ACTIVE_FOR_MS = 30_000;
-// A handoff is shown briefly while it happens, then disappears.
+// A handoff animates its redirect wire this long.
 export const HANDOFF_VISIBLE_MS = 8_000;
 
-// CSS variables from styles.css, so edges follow the light/dark theme.
+// Geometry, shared with the node components through node data:
+// rows have a fixed height, so handles sit at known offsets.
+export const PLUGIN_NODE_WIDTH = 260;
+export const CORE_NODE_WIDTH = 220;
+export const CORE_NODE_HEIGHT = 120;
+export const HEADER_HEIGHT = 36;
+export const ROW_HEIGHT = 36;
+export const BODY_PADDING = 4;
+const NODE_GAP = 24;
+const LABEL_SPACE = 28;
+const INPUT_X = 0;
+const CORE_X = PLUGIN_NODE_WIDTH + 146;
+const DESTINATION_X = CORE_X + CORE_NODE_WIDTH + 110;
+const LANE_MARGIN = 56;
+const LANE_STEP = 30;
+
+// CSS variables from styles.css, so wires follow the light/dark theme.
 const COLORS = {
   input: "var(--bs-input)",
   destination: "var(--bs-destination)",
-  handoff: "var(--bs-core)",
+  core: "var(--bs-core)",
+  dead: "var(--bs-dead)",
   idle: "var(--bs-edge-idle)"
 };
-
-// Destination nodes and handoff pills have the same fixed size
-// in the graph, so their connection dots (at 50% height) line up
-// without measuring anything.
-const NODE_WIDTH = 260;
-export const DESTINATION_NODE_HEIGHT = 160;
-const HANDOFF_PILL_X = FLOW_DESTINATION_X + NODE_WIDTH + 90;
 
 export function buildFlowModel({ topology = null, events = [], nodeTotals = null, now = Date.now() } = {}) {
   const structure = collectStructure(topology, events);
@@ -84,178 +99,254 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
     }
   }
 
-  // Handoffs happening right now: shown for HANDOFF_VISIBLE_MS.
-  const liveHandoffs = new Map(
-    [...handoffs].filter(([, handoff]) =>
-      handoff.lastAt && now - Date.parse(handoff.lastAt) < HANDOFF_VISIBLE_MS
-    )
-  );
-
   const inputs = [...structure.inputs.values()];
   const destinations = [...structure.destinations.values()];
   const cores = topology?.cores ?? [];
   const isActive = timestamp => Boolean(timestamp) && now - Date.parse(timestamp) < ACTIVE_FOR_MS;
   const activeStatus = (id, fallback) => isActive(nodeActivity.get(id)) ? nodeStatus.get(id) ?? fallback : fallback;
+  // Dead and retrying stick until the next successful activity.
+  const destinationStatus = id => {
+    const status = nodeStatus.get(id);
+    return status === "dead" || status === "retrying" ? status : activeStatus(id, "idle");
+  };
   // Database totals when available, else what the event window shows.
   const count = (id, field) => nodeTotals?.[id]?.[field] ?? stats.get(id)?.[field] ?? 0;
   const lastAt = id => latest(nodeTotals?.[id]?.lastAt ?? null, stats.get(id)?.lastAt ?? null);
+  const handoffCount = id => nodeTotals?.[`destination:${id}`]?.handoffs ?? handoffs.get(id)?.count ?? 0;
+  const handingOff = id => {
+    const at = handoffs.get(id)?.lastAt;
+    return Boolean(at) && now - Date.parse(at) < HANDOFF_VISIBLE_MS;
+  };
 
-  const rows = Math.max(inputs.length, destinations.length, 1);
-  const coreHeight = coreHeightForHandles(Math.max(inputs.length, destinations.length));
-  const coreY = ((rows - 1) * FLOW_ROW_GAP) / 2 - coreHeight / 2 + 65;
+  const items = new Map();
 
-  const inputHandles = inputs.map((input, index) => ({
-    id: `in-${safeHandleId(input.id)}`,
-    top: handleTop(index, inputs.length, coreHeight),
-    active: isActive(edgeActivity.get(inputEdgeId(input.id)))
+  for (const input of inputs) {
+    const id = `input:${input.id}`;
+    const coreId = inputCores.get(input.id);
+
+    items.set(id, item(id, {
+      nodeType: "input",
+      label: input.id,
+      subtitle: [input.plugin ?? input.module, input.input ?? "default"].filter(Boolean).join("."),
+      status: activeStatus(id, "idle"),
+      meta: compactMeta({
+        polls: count(id, "polls"),
+        outputs: count(id, "observations"),
+        last: relativeTime(lastAt(id), now)
+      }),
+      last: relativeTime(lastAt(id), now),
+      footnote: coreId && cores.length > 1 ? `polled by ${coreId}` : null,
+      active: isActive(nodeActivity.get(id)),
+      wireActive: isActive(edgeActivity.get(inputEdgeId(input.id))),
+      inputId: input.id
+    }));
+  }
+
+  items.set("core", item("core", {
+    nodeType: "core",
+    label: cores.length > 0 ? "Core pool" : "Brainstem Core",
+    subtitle: cores.length > 0 ? coreSummary(cores) : "dedupe · laya · policy · route",
+    status: coreStatus(cores, activeStatus("core", "idle")),
+    meta: compactMeta({
+      decisions: count("core", "decisions"),
+      errors: count("core", "errors"),
+      last: relativeTime(lastAt("core"), now)
+    }),
+    decisions: count("core", "decisions"),
+    footnote: topology && topology.consistent === false ? "cores loaded different configs" : null,
+    active: isActive(nodeActivity.get("core")),
+    cores
   }));
-  const outputHandles = destinations.map((destination, index) => ({
-    id: `out-${safeHandleId(destination.id)}`,
-    top: handleTop(index, destinations.length, coreHeight),
-    active: isActive(edgeActivity.get(destinationEdgeId(destination.id)))
-  }));
 
-  const nodes = [
-    ...inputs.map((input, index) => {
-      const id = `input:${input.id}`;
-      const coreId = inputCores.get(input.id);
+  for (const destination of destinations) {
+    const id = `destination:${destination.id}`;
+    const handoffTotal = handoffCount(destination.id);
 
-      return graphNode({
-        id,
-        nodeType: "input",
-        label: input.id,
-        subtitle: [input.plugin ?? input.module, input.input ?? "default"].filter(Boolean).join("."),
-        status: activeStatus(id, "idle"),
-        meta: compactMeta({
-          polls: count(id, "polls"),
-          outputs: count(id, "observations"),
-          last: relativeTime(lastAt(id), now)
-        }),
-        footnote: coreId && cores.length > 1 ? `polled by ${coreId}` : null,
-        x: 0,
-        y: index * FLOW_ROW_GAP,
-        active: isActive(nodeActivity.get(id)),
-        handleActive: isActive(edgeActivity.get(inputEdgeId(input.id))),
-        extra: { inputId: input.id }
+    items.set(id, item(id, {
+      nodeType: "destination",
+      label: destination.id,
+      subtitle: [destination.plugin, destination.destination].filter(Boolean).join("."),
+      status: destinationStatus(id),
+      meta: compactMeta({
+        delivered: count(id, "delivered"),
+        errors: count(id, "errors"),
+        ...(handoffTotal ? { handoffs: handoffTotal } : {}),
+        last: handoffTotal ? null : relativeTime(lastAt(id), now)
+      }),
+      last: relativeTime(lastAt(id), now),
+      active: isActive(nodeActivity.get(id)),
+      wireActive: isActive(edgeActivity.get(destinationEdgeId(destination.id))),
+      redirects: handoffTotal > 0 || handoffs.has(destination.id),
+      handingOff: handingOff(destination.id),
+      destinationId: destination.id
+    }));
+  }
+
+  // Plugin nodes, stacked per column.
+  const inputGroups = groupByPlugin(inputs, input => input.plugin ?? input.module, "input");
+  const destinationGroups = groupByPlugin(destinations, destination => destination.plugin, "destination");
+  const columnHeight = groups => groups.reduce((sum, group) => sum + pluginNodeHeight(group.members.length), 0) +
+    Math.max(0, groups.length - 1) * NODE_GAP;
+  const contentHeight = Math.max(columnHeight(inputGroups), columnHeight(destinationGroups), CORE_NODE_HEIGHT);
+  const top = LABEL_SPACE;
+
+  const nodes = [];
+
+  const pluginNodes = (groups, x, kind) => {
+    let y = top + (contentHeight - columnHeight(groups)) / 2;
+
+    return groups.map(group => {
+      const height = pluginNodeHeight(group.members.length);
+      const node = {
+        id: group.id,
+        type: "pluginNode",
+        position: { x, y },
+        width: PLUGIN_NODE_WIDTH,
+        height,
+        draggable: false,
+        selectable: false,
+        data: {
+          kind,
+          plugin: group.plugin,
+          label: shortPluginName(group.plugin),
+          count: group.members.length,
+          active: group.members.some(member => items.get(`${kind}:${member.id}`).data.active),
+          rows: group.members.map(member => {
+            const row = items.get(`${kind}:${member.id}`);
+            return {
+              id: row.id,
+              handle: safeHandleId(member.id),
+              label: row.data.label,
+              title: [row.data.subtitle, row.data.footnote].filter(Boolean).join(" · "),
+              status: row.data.status,
+              last: row.data.last,
+              active: row.data.active,
+              wireActive: row.data.wireActive,
+              redirects: Boolean(row.data.redirects),
+              handingOff: Boolean(row.data.handingOff)
+            };
+          })
+        }
+      };
+
+      y += height + NODE_GAP;
+      return node;
+    });
+  };
+
+  const inputNodes = pluginNodes(inputGroups, INPUT_X, "input");
+  const destinationNodes = pluginNodes(destinationGroups, DESTINATION_X, "destination");
+  const coreItem = items.get("core");
+  const coreY = top + (contentHeight - CORE_NODE_HEIGHT) / 2;
+  const firstY = column => column[0]?.position.y ?? coreY;
+
+  nodes.push(
+    columnLabel("inputs", "Inputs", INPUT_X, firstY(inputNodes) - LABEL_SPACE),
+    columnLabel("core", "Core", CORE_X, coreY - LABEL_SPACE),
+    columnLabel("destinations", "Destinations", DESTINATION_X, firstY(destinationNodes) - LABEL_SPACE)
+  );
+
+  nodes.push(
+    ...inputNodes,
+    {
+      id: "core",
+      type: "coreNode",
+      position: { x: CORE_X, y: coreY },
+      width: CORE_NODE_WIDTH,
+      height: CORE_NODE_HEIGHT,
+      draggable: false,
+      data: coreItem.data
+    },
+    ...destinationNodes
+  );
+
+  const groupOf = new Map([
+    ...inputGroups.flatMap(group => group.members.map(member => [`input:${member.id}`, group.id])),
+    ...destinationGroups.flatMap(group => group.members.map(member => [`destination:${member.id}`, group.id]))
+  ]);
+
+  const edges = [
+    ...inputs.map(input => {
+      const row = items.get(`input:${input.id}`).data;
+
+      return graphEdge({
+        id: inputEdgeId(input.id),
+        item: `input:${input.id}`,
+        kind: "input",
+        source: groupOf.get(`input:${input.id}`),
+        sourceHandle: `out-${safeHandleId(input.id)}`,
+        target: "core",
+        targetHandle: "in",
+        active: row.wireActive
       });
     }),
-    graphNode({
-      id: "core",
-      nodeType: "core",
-      label: cores.length > 0 ? "Core pool" : "Brainstem Core",
-      subtitle: cores.length > 0 ? coreSummary(cores) : "dedupe · laya · policy · route",
-      status: coreStatus(cores, activeStatus("core", "idle")),
-      meta: compactMeta({
-        decisions: count("core", "decisions"),
-        errors: count("core", "errors"),
-        last: relativeTime(lastAt("core"), now)
-      }),
-      footnote: topology && topology.consistent === false ? "cores loaded different configs" : null,
-      x: FLOW_CORE_X,
-      y: coreY,
-      active: isActive(nodeActivity.get("core")),
-      height: coreHeight,
-      inputHandles,
-      outputHandles,
-      extra: { cores }
-    }),
-    ...destinations.map((destination, index) => {
-      const id = `destination:${destination.id}`;
-      const handoff = handoffs.get(destination.id);
+    ...destinations.map(destination => {
+      const row = items.get(`destination:${destination.id}`).data;
 
-      return graphNode({
-        id,
-        nodeType: "destination",
-        label: destination.id,
-        subtitle: [destination.plugin, destination.destination].filter(Boolean).join("."),
-        status: activeStatus(id, "idle"),
-        meta: (() => {
-          const handoffCount = nodeTotals?.[id]?.handoffs ?? handoff?.count ?? 0;
-
-          return compactMeta({
-            delivered: count(id, "delivered"),
-            errors: count(id, "errors"),
-            ...(handoffCount ? { handoffs: handoffCount } : {}),
-            last: handoffCount ? null : relativeTime(lastAt(id), now)
-          });
-        })(),
-        x: FLOW_DESTINATION_X,
-        y: index * FLOW_ROW_GAP,
-        nodeHeight: DESTINATION_NODE_HEIGHT,
-        active: isActive(nodeActivity.get(id)),
-        handleActive: isActive(edgeActivity.get(destinationEdgeId(destination.id))),
-        extra: {
-          destinationId: destination.id,
-          handingOff: liveHandoffs.has(destination.id)
-        }
+      return graphEdge({
+        id: destinationEdgeId(destination.id),
+        item: `destination:${destination.id}`,
+        kind: "destination",
+        source: "core",
+        sourceHandle: "out",
+        target: groupOf.get(`destination:${destination.id}`),
+        targetHandle: `in-${safeHandleId(destination.id)}`,
+        active: row.wireActive,
+        dead: row.status === "dead"
       });
     })
   ];
 
   /*
-   * While a destination hands off, a "handing off" pill node sits
-   * to its right, linked by an ordinary edge. Both disappear after
-   * HANDOFF_VISIBLE_MS. The core needs no marker: it lights up as
-   * for any decision.
+   * Redirects: a destination that handed observations back to the
+   * core is wired to the core's bottom along its own lane under the
+   * graph. The wire animates while a handoff is happening.
    */
-  const handoffPills = destinations.flatMap((destination, index) => {
-    const handoff = liveHandoffs.get(destination.id);
-    if (!handoff) return [];
+  const redirecting = destinations.filter(destination => items.get(`destination:${destination.id}`).data.redirects);
+  const laneTop = top + contentHeight + LANE_MARGIN;
 
-    const stamp = Date.parse(handoff.lastAt);
+  redirecting.forEach((destination, index) => {
+    const row = items.get(`destination:${destination.id}`).data;
 
-    return [{
-      node: {
-        id: `handoff:${destination.id}:${stamp}`,
-        type: "handoffPill",
-        position: { x: HANDOFF_PILL_X, y: index * FLOW_ROW_GAP },
-        height: DESTINATION_NODE_HEIGHT,
-        draggable: false,
-        selectable: false,
-        data: {
-          label: "↩ handing off",
-          destinationId: destination.id
-        }
-      },
-      edge: graphEdge({
-        id: `edge-handoff-${destination.id}-${stamp}`,
-        source: `destination:${destination.id}`,
-        sourceHandle: "handoff-out",
-        target: `handoff:${destination.id}:${stamp}`,
-        targetHandle: "in",
-        active: true,
-        color: COLORS.handoff
-      })
-    }];
+    edges.push({
+      id: redirectEdgeId(destination.id),
+      source: groupOf.get(`destination:${destination.id}`),
+      sourceHandle: `redirect-${safeHandleId(destination.id)}`,
+      target: "core",
+      targetHandle: "redirect",
+      type: "redirect",
+      animated: row.handingOff,
+      className: row.handingOff ? "edge-active" : "",
+      data: {
+        item: `destination:${destination.id}`,
+        kind: "redirect",
+        active: row.handingOff,
+        laneY: laneTop + index * LANE_STEP,
+        label: `${destination.id} → ${coreItem.data.label}`,
+        first: index === 0
+      }
+    });
   });
 
-  nodes.push(...handoffPills.map(pill => pill.node));
-
-  const edges = [
-    ...inputs.map(input => graphEdge({
-      id: inputEdgeId(input.id),
-      source: `input:${input.id}`,
-      sourceHandle: "out",
-      target: "core",
-      targetHandle: `in-${safeHandleId(input.id)}`,
-      active: isActive(edgeActivity.get(inputEdgeId(input.id))),
-      color: COLORS.input
-    })),
-    ...destinations.map(destination => graphEdge({
-      id: destinationEdgeId(destination.id),
-      source: "core",
-      sourceHandle: `out-${safeHandleId(destination.id)}`,
-      target: `destination:${destination.id}`,
-      targetHandle: "in",
-      active: isActive(edgeActivity.get(destinationEdgeId(destination.id))),
-      color: COLORS.destination
-    })),
-    ...handoffPills.map(pill => pill.edge)
-  ];
+  if (redirecting.length > 0) {
+    nodes.unshift({
+      id: "redirect-lane",
+      type: "laneNode",
+      position: { x: INPUT_X - 8, y: laneTop - LANE_STEP },
+      width: DESTINATION_X + PLUGIN_NODE_WIDTH + 56 - INPUT_X,
+      height: redirecting.length * LANE_STEP + LANE_STEP,
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      zIndex: -1,
+      data: { label: "Redirect lane" }
+    });
+  }
 
   return {
     nodes,
     edges,
+    items,
     cores,
     structure: structure.source,
     consistent: topology?.consistent ?? true,
@@ -474,34 +565,49 @@ function emptyStructure() {
   return { source: "events", inputs: new Map(), destinations: new Map() };
 }
 
-function graphNode({
-  id,
-  nodeType,
-  label,
-  subtitle,
-  status,
-  meta,
-  footnote = null,
-  x,
-  y,
-  active,
-  height = null,
-  inputHandles = [],
-  outputHandles = [],
-  handleActive = false,
-  nodeHeight = null,
-  extra = {}
-}) {
+function item(id, data) {
+  return { id, data };
+}
+
+function columnLabel(id, label, x, y) {
   return {
-    id,
-    type: "brainstemNode",
+    id: `label:${id}`,
+    type: "columnLabel",
     position: { x, y },
-    ...(nodeHeight ? { width: NODE_WIDTH, height: nodeHeight } : {}),
-    data: { label, subtitle, status, meta, footnote, nodeType, active, height, inputHandles, outputHandles, handleActive, ...extra }
+    draggable: false,
+    selectable: false,
+    focusable: false,
+    data: { label }
   };
 }
 
-function graphEdge({ id, source, sourceHandle, target, targetHandle, active, color }) {
+function groupByPlugin(entries, pluginOf, kind) {
+  const groups = new Map();
+
+  for (const entry of entries) {
+    // Entries without a plugin (legacy events) get a node each.
+    const plugin = pluginOf(entry) ?? null;
+    const key = plugin ?? `unknown:${entry.id}`;
+    if (!groups.has(key)) groups.set(key, { id: `plugin:${kind}:${key}`, plugin, members: [] });
+    groups.get(key).members.push(entry);
+  }
+
+  return [...groups.values()];
+}
+
+export function pluginNodeHeight(rows) {
+  return HEADER_HEIGHT + BODY_PADDING * 2 + Math.max(rows, 1) * ROW_HEIGHT + 2;
+}
+
+// "@brainstem/http-health" -> "http-health"; others stay whole.
+function shortPluginName(plugin) {
+  if (!plugin) return "unknown plugin";
+  return plugin.replace(/^@brainstem\//, "");
+}
+
+function graphEdge({ id, item, kind, source, sourceHandle, target, targetHandle, active, dead = false }) {
+  const color = dead ? COLORS.dead : active ? COLORS[kind] : COLORS.idle;
+
   return {
     id,
     source,
@@ -510,8 +616,13 @@ function graphEdge({ id, source, sourceHandle, target, targetHandle, active, col
     targetHandle,
     animated: active,
     type: "default",
-    className: active ? "edge-active" : "",
-    style: { stroke: active ? color : COLORS.idle, strokeWidth: active ? 2.5 : 1.5 }
+    className: [active ? "edge-active" : "", dead ? "edge-dead" : ""].filter(Boolean).join(" "),
+    style: {
+      stroke: color,
+      strokeWidth: active ? 2 : 1.5,
+      ...(dead ? { strokeDasharray: "5 5" } : {})
+    },
+    data: { item, kind, active, dead, color: dead ? COLORS.dead : COLORS[kind] }
   };
 }
 
@@ -528,22 +639,8 @@ function destinationEdgeId(id) {
   return `edge-destination-${id}`;
 }
 
-function coreHeightForHandles(count) {
-  const minHeight = 130;
-  const reserved = 76;
-  const minGap = 18;
-  return Math.max(minHeight, reserved + Math.max(0, count - 1) * minGap);
-}
-
-function handleTop(index, count, height) {
-  if (count <= 1) return 50;
-
-  const reserved = 76;
-  const minGap = 18;
-  const maxSpread = Math.max(0, height - reserved);
-  const spread = Math.min(maxSpread, (count - 1) * minGap);
-  const topPx = height / 2 - spread / 2 + (index * spread) / (count - 1);
-  return (topPx / height) * 100;
+function redirectEdgeId(id) {
+  return `edge-redirect-${id}`;
 }
 
 function safeHandleId(value) {

@@ -30,6 +30,12 @@ for (const name of BUILTIN_PLUGINS) {
 
     const { plugin } = kind === "input" ? await loadInputPlugin(specifier) : await loadDestinationPlugin(specifier);
     console.log(`${kind} ok: ${specifier}@${manifest.version} (${plugin.name})`);
+
+    // A destination package can ship its input at ./input (matrix).
+    if (kind === "destination" && manifest.exports?.["./input"]) {
+      const { plugin: input } = await loadInputPlugin(`${specifier}/input`);
+      console.log(`input ok: ${specifier}/input@${manifest.version} (${input.name})`);
+    }
   }
   catch (error) {
     failed += 1;

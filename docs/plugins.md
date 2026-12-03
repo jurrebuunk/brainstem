@@ -66,6 +66,7 @@ With the Helm chart, set `image.repository` and `image.tag` to that image. Every
 | Log File | `@brainstem-dev/plugin-log-file` | yes | Watch a log file and emit new error lines as one bounded observation per poll. | [Log File](plugins/log-file.md) |
 | Static Observations | `@brainstem-dev/plugin-static-observations` | yes | Emit configured observations (smoke tests, demos). | [Static Observations](plugins/static-observations.md) |
 | Email IMAP | `@brainstem-dev/plugin-email-imap` | | Poll an IMAP inbox and emit new email observations. | [Email IMAP](email-imap.md) |
+| Matrix | `@brainstem-dev/plugin-matrix/input` | yes | Read Matrix rooms and DMs; one observation per new message. | [Matrix Input](matrix-input.md) |
 
 ### Destinations
 

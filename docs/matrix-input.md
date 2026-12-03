@@ -1,0 +1,182 @@
+# Matrix Input
+
+The Matrix input reads Matrix rooms and direct messages through the Client-Server API. Every new message becomes its own observation, so the core decides on each message separately.
+
+The input ships in the same package as the [Matrix destination](matrix-destination.md), at the `./input` subpath.
+
+## Module
+
+```js
+"@brainstem-dev/plugin-matrix/input"
+```
+
+The input is named `messages`.
+
+## Config
+
+```js
+inputs: [
+  {
+    id: "matrix-ops",
+    module: "@brainstem-dev/plugin-matrix/input",
+    input: "messages",
+    intervalMs: 30_000,
+    config: {
+      homeserver: "https://matrix.buunk.org",
+      tokenEnv: "MATRIX_ACCESS_TOKEN",
+
+      rooms: ["!abc123:buunk.org", "#ops:buunk.org"],
+      dms: ["@jurre:buunk.org"],
+
+      senders: {
+        allow: ["*:buunk.org"],
+        deny: ["@github-bot:buunk.org"]
+      },
+
+      context: {
+        messages: 5,
+        mode: "decision"
+      }
+    }
+  }
+]
+```
+
+## Options
+
+```js
+homeserver         // homeserver base URL
+tokenEnv           // env var with the account's access token (default MATRIX_ACCESS_TOKEN)
+token              // string or { env: "MATRIX_ACCESS_TOKEN" }
+accessToken        // local testing only
+
+rooms              // room ids ("!...") or aliases ("#..."); the account must be joined
+dms                // true (every DM room) or user ids ("@user:server")
+
+senders.allow      // emit only messages from these users
+senders.deny       // never emit messages from these users (wins over allow)
+ignoreOwnMessages  // default: true; skip the account's own messages
+msgtypes           // default: ["m.text", "m.emote"]
+
+context.messages   // default: 0; earlier messages to send along with each message
+context.mode       // "decision" (default) or "output"
+                   // `context: 5` is short for { messages: 5 }
+
+startFromNow       // default: true; don't emit history on the first poll
+maxMessages        // default: 20 per room per poll; the rest follow next poll
+maxBodyLength      // default: 2000 characters per message body
+minimumDecision    // optional floor: "queue", "dispatch", "escalate"
+pageSize           // default: 50 events per /messages request
+maxPages           // default: 10 requests per room per poll
+timeoutMs          // default: 10000 per request
+```
+
+All rooms in one input entry share these settings. Give rooms that need different settings their own input entry, each with its own `id`.
+
+## Rooms and direct messages
+
+`rooms` takes room ids and aliases. Aliases are resolved on every poll.
+
+`dms` finds the direct-message rooms with the listed users:
+
+- first in the account's `m.direct` account data, the list that Element keeps;
+- then, for users that are not listed there, in joined rooms whose only members are this account and that user. This is how DMs are found for bot accounts that joined over the API.
+
+`dms: true` reads every DM room found this way.
+
+The account must already be joined to the rooms. The input doesn't accept invites.
+
+### Encryption
+
+End-to-end encrypted rooms can't be read. The input skips encrypted messages and logs a warning for them. Element encrypts new DMs and private rooms by default, so create the rooms the input reads without encryption. Encryption can't be turned off later.
+
+## Sender filters
+
+```js
+senders: {
+  allow: ["@jurre:buunk.org", "*:buunk.org"],
+  deny: ["@alertbot:buunk.org"]
+}
+```
+
+- Without `allow`, everyone is allowed.
+- `deny` always wins.
+- `*` matches any run of characters.
+
+The account's own messages are skipped unless `ignoreOwnMessages: false`. This prevents loops when a Matrix destination posts with the same account.
+
+The filters choose which messages are emitted, not which count as conversation. Context still includes messages from filtered senders.
+
+## Context
+
+`context.messages` sends the N messages before each new message along with it, from any sender, including the account itself. `context.mode` sets who sees them:
+
+| Mode | The decision sees it | Destinations get it |
+| --- | --- | --- |
+| `decision` | yes, as part of the observation message | yes, in `facts.context` |
+| `output` | no | yes, in `facts.context` |
+
+The decision (Laya) reads an observation's `title`, `message` and `data`, but not its `facts`. Use `output` to keep the decision focused on the message alone while a destination, such as an agent that answers, still gets the conversation. A remote Laya behind Bifrost also reads only a limited number of tokens, which is another reason to keep the decision input short.
+
+With `decision`, the observation message reads:
+
+```text
+Earlier messages:
+Bob: is the backup running?
+Bot: checking
+
+New message:
+Alice: it failed
+```
+
+## Emitted observations
+
+```js
+id          = "matrix:<roomId>:message:<eventId>"
+source      = { type: "matrix", name: "<roomId>" }
+type        = "message"
+state       = "new"
+timestamp   = the message's server timestamp
+title       = "Message from <sender name> in <room name>"
+message     = "<sender name>: <body>"   // after the context in decision mode
+
+data = {
+  roomId, roomName, direct,
+  eventId, sender, senderName,
+  msgtype, body, sentAt,
+  threadId,   // thread root when the message is in a thread
+  inReplyTo,  // event id it replies to
+  url         // matrix.to link to the message
+}
+
+facts = {
+  context: [{ eventId, sender, senderName, body, sentAt }],  // when context.messages > 0
+  minimum_decision                                            // when minimumDecision is set
+}
+```
+
+The input skips edits and redacted messages. It strips quoted reply fallbacks from bodies, writes emotes as `* text` and tags other msgtypes, for example `[m.image] cat.png`.
+
+## Checkpoints
+
+The checkpoint stores the last message seen per room: `{ rooms: { "<roomId>": { eventId, ts } } }`. Each poll pages backwards through `/messages` until it reaches that message, plus far enough for the context. If it doesn't get there within `maxPages`, it logs a warning and the older messages are skipped.
+
+If a room can't be resolved or read (not joined, unknown alias), the input logs a warning and goes on with the other rooms. The poll fails only when every room fails, and then the runtime retries it.
+
+## Routing
+
+Matrix observations have `source.type` `"matrix"`, so a destination can select them:
+
+```js
+destinations: [
+  {
+    id: "matrix-messages",
+    module: "@brainstem-dev/plugin-http-json",
+    sources: ["matrix"],
+    decisions: ["queue", "dispatch", "escalate"],
+    config: { url: "http://agent.internal/matrix" }
+  }
+]
+```
+
+Replying in Matrix from a destination is planned. The output envelope already carries `data.roomId`, `data.eventId` and `data.threadId`, which a reply destination needs.

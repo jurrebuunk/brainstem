@@ -123,7 +123,7 @@ Use stable input IDs so checkpoint ownership survives config reordering:
 inputs: [
   {
     id: "matrix-main-room",
-    module: "@brainstem-dev/plugin-matrix",
+    module: "@brainstem-dev/plugin-matrix/input",
     input: "messages"
   }
 ]
