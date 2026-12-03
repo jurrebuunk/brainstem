@@ -1,0 +1,52 @@
+{
+  "name": "@brainstem-dev/plugin-hermes",
+  "version": "2.5.0",
+  "private": true,
+  "description": "Brainstem destination plugin: queue work on a Hermes agent's kanban board, or run it in the agent's session and watch it until done.",
+  "type": "module",
+  "main": "index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "client.mjs",
+    "config.mjs",
+    "handoff.mjs",
+    "index.mjs",
+    "prompt.mjs",
+    "queue.mjs",
+    "run.mjs",
+    "session.mjs",
+    "README.md"
+  ],
+  "keywords": [
+    "brainstem",
+    "brainstem-plugin",
+    "brainstem-destination",
+    "hermes"
+  ],
+  "brainstem": {
+    "kind": "destination",
+    "api": 2
+  },
+  "peerDependencies": {
+    "@brainstem-dev/sdk": "^2.5.0"
+  },
+  "license": "ISC",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jurrebuunk/brainstem.git",
+    "directory": "plugins/hermes"
+  },
+  "homepage": "https://github.com/jurrebuunk/brainstem/blob/main/docs/plugins/hermes.md",
+  "bugs": {
+    "url": "https://github.com/jurrebuunk/brainstem/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

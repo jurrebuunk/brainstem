@@ -28,7 +28,7 @@ Plugins live in the **plugin folder**: `--plugins-dir`, `BRAINSTEM_PLUGINS_DIR`,
 - log-decisions
 - matrix
 
-After that they are ordinary packages: remove the ones you don't use, pin versions, or add the optional ones (email-imap, opencode-runner, agentos-runner).
+After that they are ordinary packages: remove the ones you don't use, pin versions, or add the optional ones (email-imap, opencode-runner, agentos-runner, hermes).
 
 Refer to a plugin in the config by its package name:
 
@@ -76,6 +76,7 @@ With the Helm chart, set `image.repository` and `image.tag` to that image. Every
 | HTTP JSON | `@brainstem-dev/plugin-http-json` | yes | POST output envelopes to an HTTP endpoint. | [HTTP JSON](plugins/http-json.md) |
 | Matrix | `@brainstem-dev/plugin-matrix` | yes | Send matching decisions to a Matrix room. | [Matrix](matrix-destination.md) |
 | OpenCode Runner | `@brainstem-dev/plugin-opencode-runner` | | Run opencode for matching decisions. | [OpenCode Runner](plugins/opencode-runner.md) |
+| Hermes | `@brainstem-dev/plugin-hermes` | | Queue work on a Hermes agent's kanban board, or run it in the agent's session and watch it until done. | [Hermes](plugins/hermes.md) |
 | agentOS Runner | `@brainstem-dev/plugin-agentos-runner` | | Run a small bounded task (command or agent prompt) in an agentOS VM. | [agentOS Runner](plugins/agentos-runner.md) |
 
 ## Writing a plugin

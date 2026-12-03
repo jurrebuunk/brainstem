@@ -1,0 +1,143 @@
+# Hermes
+
+Sends decisions to a [Hermes](https://hermes-agent.nousresearch.com) agent:
+
+- **queue:** a task on the agent's kanban board, which the agent does at its own pace;
+- **dispatch** and **escalate:** a run in the agent's session for that input, watched until it's done. The reply can go back to the core.
+
+## Module
+
+```js
+"@brainstem-dev/plugin-hermes"
+```
+
+## Config
+
+```js
+destinations: [
+  {
+    id: "bitch",
+    module: "@brainstem-dev/plugin-hermes",
+    decisions: ["queue", "dispatch"],
+    sources: ["matrix"],
+    config: {
+      url: "http://hermes.hermes-bitch.svc.cluster.local:8642",
+      tokenEnv: "HERMES_BITCH_TOKEN",          // the agent's API_SERVER_KEY
+      name: "bitch",
+
+      queue: {
+        intakeUrl: "http://hermes.hermes-bitch.svc.cluster.local:8650",
+        intakeTokenEnv: "HERMES_BITCH_KANBAN_TOKEN",
+        tenant: "brainstem"
+      },
+
+      dispatch: {
+        timeoutMs: 30 * 60_000,
+        handoff: { enabled: true }
+      },
+
+      session: {
+        scope: "input",
+        rotate: { at: "04:00", timeZone: "Europe/Amsterdam" },
+        maxTurns: 40
+      }
+    }
+  }
+]
+```
+
+## Options
+
+```js
+url                 // the agent's API server (port 8642)
+tokenEnv            // env var with the agent's API_SERVER_KEY (default HERMES_API_TOKEN)
+token               // string or { env: "..." }
+name                // agent name in observations (default: first label of the host)
+model               // optional; the API server's default otherwise
+requestTimeoutMs    // default 30000 per HTTP request
+
+actions             // per decision: "kanban", "run" or "skip"
+                    // default { ignore: "skip", queue: "kanban", dispatch: "run", escalate: "run" }
+
+queue.via           // "intake" (default) or "agent"
+queue.intakeUrl     // the kanban intake (via "intake")
+queue.intakeTokenEnv
+queue.tenant        // default "brainstem"
+queue.assignee      // default: the intake's (the agent's own profile)
+queue.priority      // default 0
+queue.triage        // default false
+queue.skills        // optional list
+queue.maxRuntimeSeconds
+
+dispatch.timeoutMs        // default 30 minutes
+dispatch.pollIntervalMs   // default 3000
+dispatch.onTimeout        // "stop" (default) or "keep"
+dispatch.handoff.enabled  // default false: send the reply back to the core
+dispatch.handoff.type     // default "agent_reply"
+dispatch.handoff.minimumDecision
+dispatch.handoff.maxReplyLength  // default 8000
+
+session.scope       // "input" (default), "source" or "global"
+session.rotate      // { at: "HH:MM", timeZone } (default 04:00 UTC), { everyMs }, or false
+session.maxTurns    // optional: a new session after this many runs
+session.memoryKey   // default "brainstem:{scope}"; null to leave it out
+
+prompt.context      // default true: include facts.context (earlier messages)
+prompt.instructions // optional text before every message
+prompt.template     // function(output) -> string (file configs only)
+```
+
+## Queue: the kanban board
+
+Hermes serves its kanban API only on the management port, behind the management token. The plugin uses a **kanban intake** next to the agent instead: a sidecar with its own token that can only create and read tasks (hgd1-hermes `deploy/shared/kanban-intake`).
+
+- **Retries:** every task carries an idempotency key derived from the delivery, so a retried delivery doesn't create a second task.
+- **No intake:** with `queue.via: "agent"` the plugin asks the agent, in a short run outside the session, to put the task on its own board. That costs a model turn.
+
+## Dispatch: runs and sessions
+
+1. **Session:** deliveries with the same scope share one Hermes session. With `scope: "input"` that is one session per input entry, for example one Matrix DM.
+   - A session lasts until `rotate` (by default every day at 04:00 in `timeZone`) or until `maxTurns` runs.
+   - Runs in one session take turns, even across cores; plugin state holds a claim per session.
+2. **Starting the run:** `POST /v1/runs`, with:
+   - the message;
+   - the session's id (the first run of a session starts it);
+   - an `Idempotency-Key` from the delivery;
+   - `X-Hermes-Session-Key` (`session.memoryKey`), which keeps the agent's long-term memory for this scope across sessions.
+3. **Watching:** the plugin polls `GET /v1/runs/{id}` until the run completes, fails or is cancelled.
+   - **Lost lease or shutdown:** the plugin stops watching but leaves the run alone. The retried delivery finds the run in plugin state and resumes watching it.
+   - **Failed run:** the delivery fails, and its retry starts a new run in the same session.
+   - **Past `timeoutMs`:** the run is stopped (`onTimeout: "stop"`) or left running (`"keep"`), and the delivery fails for good.
+
+Hermes keeps a session small on its own: context compression and idle compaction are set in the agent's config (`compression.*`). The plugin's part is rotation.
+
+## Reply back to the core
+
+With `dispatch.handoff.enabled`, the reply comes back to the core as an observation:
+
+```js
+source = { type: "hermes", name: "<name>" }
+type   = "agent_reply"
+state  = "completed"
+title  = "Reply to: <request title>"
+message = the reply
+
+data.hermes = {
+  scope, runId, sessionId,
+  attempt,        // 1, then 2 for a re-prompt, ...
+  reply,
+  request: { observationId, source, type, title, message, data, context }
+}
+```
+
+- **Deciding:** give this destination entry a [decision profile](../configuration.md#decision-profiles); the replies it hands back are decided with it.
+- **Re-prompting:** a reply dispatched back to this destination becomes a re-prompt in the same session ("Brainstem reviewed your previous reply…").
+- **Posting the reply:** a destination that posts it, for example in the Matrix room, finds the room in `data.hermes.request.data`.
+- **Loops:** `runtime.handoff.maxDepth` caps re-prompt loops.
+
+## Access on Kubernetes
+
+The calling pods need:
+- the `hermes.buunk.org/client: "true"` label on their namespace and pod template;
+- egress to the agent on 8642 and 8650;
+- the tokens as env vars, from a Secret in their own namespace.

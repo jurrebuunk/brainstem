@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Hermes destination** ([Hermes](docs/plugins/hermes.md)): `@brainstem-dev/plugin-hermes` sends decisions to a Hermes agent.
+  - `queue` becomes a kanban task, through a kanban intake next to the agent, or by asking the agent.
+  - `dispatch` and `escalate` become a run in the agent's session for that input, watched until it's done.
+  - Sessions rotate daily at a local time or after `maxTurns`. Runs in one session take turns.
+  - A run survives lost leases and restarts: a retried delivery resumes watching it.
+  - The reply can go back to the core as an `agent_reply` observation, and a reply sent back becomes a re-prompt in the same session.
+  - The package is in the Docker image and the chart. It stays off npm (`private`) until its first version is published by hand ([release.md](docs/release.md#a-new-package-a-new-plugin)).
+- `scripts/npm-publish.mjs` skips private packages.
+
 ## 2.5.0 — 2026-12-03
 
 - **Decision profiles** ([Decision profiles](docs/configuration.md#decision-profiles)): `profiles` holds named sets of policy and questions, and an input or destination entry picks one with `profile`. A profile overrides policy sections and questions one by one over the top-level `policy` and `laya`. Observations from that input, or handed back by that destination, are decided with it. Decisions carry `profile`, each profile has its own decision cache, and an unknown `profile` fails config validation. Without profiles nothing changes.
