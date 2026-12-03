@@ -132,7 +132,53 @@ async function withRetry(retry, signal, fn) {
   throw lastError;
 }
 
-function matrixError(response, body) {
+/*
+ * One Client-Server API GET. Inputs don't retry here: a failed poll
+ * is retried by the runtime (runtime.retry / the input's retry).
+ */
+export async function matrixGet({
+  homeserver,
+  token,
+  path,
+  query = {},
+  signal,
+  timeoutMs
+}) {
+  const url =
+    new URL(`${homeserver}/_matrix/client/v3${path}`);
+
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null) {
+      url.searchParams.set(key, String(value));
+    }
+  }
+
+  const signals = [
+    signal,
+    timeoutMs ? AbortSignal.timeout(timeoutMs) : null
+  ].filter(Boolean);
+
+  const response =
+    await fetch(url, {
+      method: "GET",
+      signal: signals.length > 0 ? AbortSignal.any(signals) : undefined,
+      headers: {
+        authorization: `Bearer ${token}`
+      }
+    });
+
+  const body =
+    await response.text()
+      .catch(() => "");
+
+  if (!response.ok) {
+    throw matrixError(response, body, "request");
+  }
+
+  return body ? JSON.parse(body) : {};
+}
+
+function matrixError(response, body, action = "send") {
   let parsed = null;
 
   try {
@@ -144,7 +190,7 @@ function matrixError(response, body) {
     parsed?.error ?? summarizeBody(body);
 
   const error = new Error(
-    `Matrix send failed: ${response.status} ${response.statusText}${message ? ` - ${message}` : ""}`
+    `Matrix ${action} failed: ${response.status} ${response.statusText}${message ? ` - ${message}` : ""}`
   );
 
   error.status = response.status;

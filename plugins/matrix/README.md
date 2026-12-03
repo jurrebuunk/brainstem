@@ -1,8 +1,8 @@
 # @brainstem-dev/plugin-matrix
 
-Notify a Matrix room, with suppression and recovery messages.
+Notify a Matrix room, with suppression and recovery messages, and read Matrix rooms and direct messages as input.
 
-A [Brainstem](https://github.com/jurrebuunk/brainstem) destination plugin.
+A [Brainstem](https://github.com/jurrebuunk/brainstem) destination and input plugin.
 
 ## Install
 
@@ -20,4 +20,13 @@ destinations: [{
 }]
 ```
 
-Configuration and examples: [docs/matrix-destination.md](https://github.com/jurrebuunk/brainstem/blob/main/docs/matrix-destination.md).
+```js
+inputs: [{
+  id: "my-matrix-rooms",
+  module: "@brainstem-dev/plugin-matrix/input",
+  input: "messages",
+  config: { /* see the documentation */ }
+}]
+```
+
+Configuration and examples: [destination](https://github.com/jurrebuunk/brainstem/blob/main/docs/matrix-destination.md), [input](https://github.com/jurrebuunk/brainstem/blob/main/docs/matrix-input.md).

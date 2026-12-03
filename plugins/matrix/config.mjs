@@ -1,9 +1,6 @@
 export function normalizeConfig(config) {
   const homeserver =
-    required(config.homeserver, "homeserver")
-      .replace(/\/$/, "");
-
-  validateUrl(homeserver, "homeserver");
+    normalizeHomeserver(config.homeserver);
 
   const roomId =
     required(config.roomId, "roomId");
@@ -76,7 +73,20 @@ function normalizeMessage(config) {
   };
 }
 
-function resolveToken(config) {
+export function normalizeHomeserver(
+  value,
+  label = "Matrix destination"
+) {
+  const homeserver =
+    required(value, "homeserver", label)
+      .replace(/\/$/, "");
+
+  validateUrl(homeserver, "homeserver", label);
+
+  return homeserver;
+}
+
+export function resolveToken(config) {
   if (typeof config.accessToken === "string") {
     return config.accessToken;
   }
@@ -100,26 +110,26 @@ function resolveToken(config) {
   return process.env.MATRIX_ACCESS_TOKEN;
 }
 
-function required(value, name) {
+function required(value, name, label = "Matrix destination") {
   if (
     typeof value !== "string" ||
     value.length === 0
   ) {
     throw new Error(
-      `Matrix destination requires config.${name}`
+      `${label} requires config.${name}`
     );
   }
 
   return value;
 }
 
-function validateUrl(value, name) {
+function validateUrl(value, name, label) {
   try {
     new URL(value);
   }
   catch {
     throw new Error(
-      `Matrix destination config.${name} must be a valid URL`
+      `${label} config.${name} must be a valid URL`
     );
   }
 }

@@ -1,0 +1,392 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { runInput } from "@brainstem-dev/sdk/testing";
+
+import matrixInput from "../plugins/matrix/input.mjs";
+import { normalizeInputConfig } from "../plugins/matrix/input-config.mjs";
+
+const BOT = "@bot:test";
+const OPS = "!ops:test";
+
+/*
+ * A homeserver with rooms whose timelines are plain arrays (oldest
+ * first). /messages pages backwards with the array index as token.
+ */
+function homeserver({
+  rooms = {},
+  direct = null,
+  aliases = {},
+  forbidden = []
+} = {}) {
+  const calls = [];
+
+  async function fetch(url) {
+    const { pathname, searchParams } = new URL(url);
+    const path = decodeURIComponent(pathname.replace("/_matrix/client/v3", ""));
+    calls.push(path);
+
+    const roomMatch = /^\/rooms\/([^/]+)\/(.+)$/.exec(path);
+
+    if (path === "/account/whoami") return ok({ user_id: BOT });
+    if (path.startsWith("/directory/room/")) {
+      const roomId = aliases[path.slice("/directory/room/".length)];
+      return roomId ? ok({ room_id: roomId }) : notFound();
+    }
+    if (path === "/joined_rooms") return ok({ joined_rooms: Object.keys(rooms) });
+    if (path === `/user/${BOT}/account_data/m.direct`) return direct ? ok(direct) : notFound();
+
+    if (roomMatch) {
+      const [, roomId, rest] = roomMatch;
+      const room = rooms[roomId];
+      if (!room || forbidden.includes(roomId)) return error(403, "M_FORBIDDEN");
+
+      if (rest === "joined_members") {
+        return ok({ joined: Object.fromEntries(Object.keys(room.members ?? {}).map(id => [id, {}])) });
+      }
+      if (rest === "state/m.room.name") return room.name ? ok({ name: room.name }) : notFound();
+      if (rest.startsWith("state/")) return notFound();
+
+      if (rest === "messages") {
+        const limit = Number(searchParams.get("limit"));
+        const from = searchParams.has("from") ? Number(searchParams.get("from")) : room.events.length;
+        const start = Math.max(0, from - limit);
+        const chunk = room.events.slice(start, from).reverse();
+        const senders = new Set(chunk.map(event => event.sender));
+
+        return ok({
+          chunk,
+          ...(start > 0 ? { end: String(start) } : {}),
+          state: [...senders]
+            .filter(sender => room.members?.[sender])
+            .map(sender => ({
+              type: "m.room.member",
+              state_key: sender,
+              content: { membership: "join", displayname: room.members[sender] }
+            }))
+        });
+      }
+    }
+
+    return notFound();
+  }
+
+  return { fetch, calls };
+}
+
+function ok(json) {
+  return response(200, "OK", json);
+}
+
+function notFound() {
+  return error(404, "M_NOT_FOUND");
+}
+
+function error(status, errcode) {
+  return response(status, "Error", { errcode, error: errcode });
+}
+
+function response(status, statusText, json) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText,
+    headers: new Headers(),
+    async text() {
+      return JSON.stringify(json);
+    }
+  };
+}
+
+let ts = 1_000;
+
+function message(id, sender, body, content = {}) {
+  ts += 1_000;
+
+  return {
+    type: "m.room.message",
+    event_id: `$${id}`,
+    sender,
+    origin_server_ts: ts,
+    content: { msgtype: "m.text", body, ...content }
+  };
+}
+
+function opsRoom(events = []) {
+  return {
+    name: "Ops",
+    members: { [BOT]: "Bot", "@alice:test": "Alice", "@bob:test": "Bob", "@eve:evil": "Eve" },
+    events
+  };
+}
+
+async function withFetch(fake, fn) {
+  const original = globalThis.fetch;
+  globalThis.fetch = fake;
+
+  try {
+    return await fn();
+  }
+  finally {
+    globalThis.fetch = original;
+  }
+}
+
+function config(overrides = {}) {
+  return {
+    homeserver: "https://matrix.test",
+    accessToken: "secret",
+    rooms: [OPS],
+    ...overrides
+  };
+}
+
+async function poll(server, overrides, checkpoint) {
+  return await withFetch(server.fetch, () =>
+    runInput(matrixInput, {
+      input: "messages",
+      config: config(overrides),
+      checkpoint
+    })
+  );
+}
+
+test("the first poll starts from now, later polls emit one observation per new message", async () => {
+  const room = opsRoom([message("old", "@alice:test", "history")]);
+  const server = homeserver({ rooms: { [OPS]: room } });
+
+  const first = await poll(server);
+  assert.equal(first.observations.length, 0);
+  assert.equal(first.checkpoint.rooms[OPS].eventId, "$old");
+
+  room.events.push(
+    message("a1", "@alice:test", "the backup failed"),
+    message("b1", BOT, "my own message"),
+    message("b2", "@bob:test", "looking into it")
+  );
+
+  const second = await poll(server, {}, first.checkpoint);
+  const payloads = second.observations.map(observation => observation.payload);
+
+  assert.deepEqual(payloads.map(payload => payload.data.body), ["the backup failed", "looking into it"]);
+  assert.equal(payloads[0].id, `matrix:${OPS}:message:$a1`);
+  assert.deepEqual(payloads[0].source, { type: "matrix", name: OPS });
+  assert.equal(payloads[0].type, "message");
+  assert.equal(payloads[0].title, "Message from Alice in Ops");
+  assert.equal(payloads[0].message, "Alice: the backup failed");
+  assert.equal(payloads[0].data.sender, "@alice:test");
+  assert.equal(payloads[0].data.url, `https://matrix.to/#/${encodeURIComponent(OPS)}/${encodeURIComponent("$a1")}`);
+  assert.deepEqual(payloads[0].facts, {});
+  assert.equal(second.checkpoint.rooms[OPS].eventId, "$b2");
+
+  const third = await poll(server, {}, second.checkpoint);
+  assert.equal(third.observations.length, 0);
+});
+
+test("startFromNow: false emits the newest messages on the first poll", async () => {
+  const server = homeserver({
+    rooms: {
+      [OPS]: opsRoom([
+        message("h1", "@alice:test", "one"),
+        message("h2", "@alice:test", "two"),
+        message("h3", "@alice:test", "three")
+      ])
+    }
+  });
+
+  const { observations } = await poll(server, { startFromNow: false, maxMessages: 2 });
+  assert.deepEqual(observations.map(observation => observation.payload.data.body), ["two", "three"]);
+});
+
+test("senders.allow and senders.deny choose whose messages are emitted", async () => {
+  const room = opsRoom([message("start", "@alice:test", "start")]);
+  const server = homeserver({ rooms: { [OPS]: room } });
+  const checkpoint = { rooms: { [OPS]: { eventId: "$start", ts: room.events[0].origin_server_ts } } };
+
+  room.events.push(
+    message("m1", "@alice:test", "from alice"),
+    message("m2", "@bob:test", "from bob"),
+    message("m3", "@eve:evil", "from eve")
+  );
+
+  const allow = await poll(server, { senders: { allow: ["*:test"] } }, checkpoint);
+  assert.deepEqual(allow.observations.map(observation => observation.payload.data.sender), ["@alice:test", "@bob:test"]);
+
+  const deny = await poll(server, { senders: { deny: ["@bob:test"] } }, checkpoint);
+  assert.deepEqual(deny.observations.map(observation => observation.payload.data.sender), ["@alice:test", "@eve:evil"]);
+
+  const both = await poll(server, { senders: { allow: ["*:test"], deny: ["@alice:*"] } }, checkpoint);
+  assert.deepEqual(both.observations.map(observation => observation.payload.data.sender), ["@bob:test"]);
+});
+
+test("context in decision mode is part of the message, in output mode only in facts", async () => {
+  const room = opsRoom([
+    message("c1", "@bob:test", "is the backup running?"),
+    message("c2", BOT, "checking"),
+    message("c3", "@eve:evil", "unrelated")
+  ]);
+  const server = homeserver({ rooms: { [OPS]: room } });
+  const checkpoint = { rooms: { [OPS]: { eventId: "$c3", ts: room.events.at(-1).origin_server_ts } } };
+
+  room.events.push(message("new", "@alice:test", "it failed"));
+
+  const decision = await poll(server, { context: { messages: 2 } }, checkpoint);
+  const [inDecision] = decision.observations.map(observation => observation.payload);
+
+  assert.equal(
+    inDecision.message,
+    "Earlier messages:\nBot: checking\nEve: unrelated\n\nNew message:\nAlice: it failed"
+  );
+  assert.deepEqual(inDecision.facts.context.map(entry => entry.body), ["checking", "unrelated"]);
+  assert.equal(inDecision.facts.context[0].sender, BOT);
+
+  const output = await poll(server, { context: { messages: 2, mode: "output" } }, checkpoint);
+  const [onlyOutput] = output.observations.map(observation => observation.payload);
+
+  assert.equal(onlyOutput.message, "Alice: it failed");
+  assert.deepEqual(onlyOutput.facts.context, inDecision.facts.context);
+
+  const shorthand = await poll(server, { context: 3 }, checkpoint);
+  assert.equal(shorthand.observations[0].payload.facts.context.length, 3);
+});
+
+test("pages back to the checkpoint and far enough for the context", async () => {
+  const room = opsRoom([
+    message("x1", "@bob:test", "first"),
+    message("x2", "@bob:test", "second")
+  ]);
+  const server = homeserver({ rooms: { [OPS]: room } });
+  const checkpoint = { rooms: { [OPS]: { eventId: "$x2", ts: room.events.at(-1).origin_server_ts } } };
+
+  for (let index = 0; index < 5; index += 1) {
+    room.events.push(message(`n${index}`, "@alice:test", `new ${index}`));
+  }
+
+  const { observations } = await poll(server, { pageSize: 2, context: { messages: 2 } }, checkpoint);
+
+  assert.deepEqual(observations.map(observation => observation.payload.data.body), ["new 0", "new 1", "new 2", "new 3", "new 4"]);
+  assert.deepEqual(observations[0].payload.facts.context.map(entry => entry.body), ["first", "second"]);
+  assert.deepEqual(observations[4].payload.facts.context.map(entry => entry.body), ["new 2", "new 3"]);
+});
+
+test("more new messages than maxMessages are emitted over several polls", async () => {
+  const room = opsRoom([message("s", "@bob:test", "start")]);
+  const server = homeserver({ rooms: { [OPS]: room } });
+  let checkpoint = { rooms: { [OPS]: { eventId: "$s", ts: room.events[0].origin_server_ts } } };
+
+  for (let index = 0; index < 5; index += 1) {
+    room.events.push(message(`q${index}`, "@alice:test", `q ${index}`));
+  }
+
+  const bodies = [];
+
+  for (let round = 0; round < 3; round += 1) {
+    const result = await poll(server, { maxMessages: 2 }, checkpoint);
+    bodies.push(result.observations.map(observation => observation.payload.data.body));
+    checkpoint = result.checkpoint;
+  }
+
+  assert.deepEqual(bodies, [["q 0", "q 1"], ["q 2", "q 3"], ["q 4"]]);
+});
+
+test("skips edits, redactions, other msgtypes and strips reply fallbacks", async () => {
+  const room = opsRoom([message("s", "@bob:test", "start")]);
+  const server = homeserver({ rooms: { [OPS]: room } });
+  const checkpoint = { rooms: { [OPS]: { eventId: "$s", ts: room.events[0].origin_server_ts } } };
+
+  room.events.push(
+    message("edit", "@alice:test", "* fixed", { "m.relates_to": { rel_type: "m.replace", event_id: "$s" } }),
+    { ...message("redacted", "@alice:test", ""), content: {} },
+    message("img", "@alice:test", "cat.png", { msgtype: "m.image" }),
+    message("notice", "@alice:test", "bot notice", { msgtype: "m.notice" }),
+    message("reply", "@alice:test", "> <@bob:test> start\n\nreplying", {
+      "m.relates_to": { "m.in_reply_to": { event_id: "$s" } }
+    }),
+    message("emote", "@alice:test", "waves", { msgtype: "m.emote" })
+  );
+
+  const { observations } = await poll(server, {}, checkpoint);
+  const payloads = observations.map(observation => observation.payload);
+
+  assert.deepEqual(payloads.map(payload => payload.data.body), ["replying", "* waves"]);
+  assert.equal(payloads[0].data.inReplyTo, "$s");
+
+  const withImages = await poll(server, { msgtypes: ["m.image"] }, checkpoint);
+  assert.deepEqual(withImages.observations.map(observation => observation.payload.data.body), ["[m.image] cat.png"]);
+});
+
+test("dms resolve through m.direct, then two-member rooms; aliases resolve", async () => {
+  const dmAlice = "!dm-alice:test";
+  const dmBob = "!dm-bob:test";
+  const group = "!group:test";
+
+  const rooms = {
+    [dmAlice]: { members: { [BOT]: "Bot", "@alice:test": "Alice" }, events: [message("da", "@alice:test", "hi")] },
+    [dmBob]: { members: { [BOT]: "Bot", "@bob:test": "Bob" }, events: [message("db", "@bob:test", "yo")] },
+    [group]: { name: "Group", members: { [BOT]: "Bot", "@alice:test": "Alice", "@bob:test": "Bob" }, events: [message("g", "@bob:test", "all")] }
+  };
+
+  const server = homeserver({
+    rooms,
+    direct: { "@alice:test": [dmAlice] },
+    aliases: { "#group:test": group }
+  });
+
+  const options = { rooms: ["#group:test"], startFromNow: false };
+
+  const byUser = await poll(server, { ...options, dms: ["@alice:test", "@bob:test"] });
+  const payloads = byUser.observations.map(observation => observation.payload);
+
+  assert.deepEqual(payloads.map(payload => [payload.data.roomId, payload.data.direct]), [
+    [group, false],
+    [dmAlice, true],
+    [dmBob, true]
+  ]);
+  assert.equal(payloads[1].title, "Message from Alice in DM with Alice");
+
+  const all = await poll(server, { dms: true, startFromNow: false });
+  assert.deepEqual(all.observations.map(observation => observation.payload.data.roomId), [dmAlice, dmBob]);
+});
+
+test("a room that fails is skipped; the poll fails only when every room fails", async () => {
+  const other = "!other:test";
+  const room = opsRoom([message("s", "@bob:test", "start")]);
+  const server = homeserver({
+    rooms: { [OPS]: room, [other]: opsRoom([message("o", "@bob:test", "other")]) },
+    forbidden: [other]
+  });
+
+  const partial = await poll(server, { rooms: [OPS, other, "#missing:test"], startFromNow: false });
+  assert.deepEqual(partial.observations.map(observation => observation.payload.data.body), ["start"]);
+  assert.ok(partial.checkpoint.rooms[OPS]);
+  assert.equal(partial.checkpoint.rooms[other], undefined);
+  assert.equal(partial.logs.filter(entry => entry.level === "warn").length, 2);
+
+  await assert.rejects(
+    poll(server, { rooms: [other] }),
+    /Matrix request failed: 403/
+  );
+});
+
+test("minimumDecision sets the deterministic floor", async () => {
+  const server = homeserver({ rooms: { [OPS]: opsRoom([message("m", "@alice:test", "hi")]) } });
+  const { observations } = await poll(server, { startFromNow: false, minimumDecision: "queue" });
+
+  assert.equal(observations[0].payload.facts.minimum_decision, "queue");
+});
+
+test("config validation", () => {
+  const base = { homeserver: "https://matrix.test", accessToken: "secret" };
+
+  assert.throws(() => normalizeInputConfig(base), /requires config.rooms or config.dms/);
+  assert.throws(() => normalizeInputConfig({ ...base, rooms: ["ops"] }), /room ids/);
+  assert.throws(() => normalizeInputConfig({ ...base, dms: ["alice"] }), /user ids/);
+  assert.throws(() => normalizeInputConfig({ ...base, rooms: [OPS], context: { mode: "both" } }), /context.mode/);
+  assert.throws(() => normalizeInputConfig({ ...base, rooms: [OPS], senders: { allow: "x" } }), /senders.allow/);
+  assert.throws(() => normalizeInputConfig({ ...base, rooms: [OPS], minimumDecision: "panic" }), /minimumDecision/);
+  assert.throws(() => normalizeInputConfig({ rooms: [OPS], accessToken: "x" }), /Matrix input requires config.homeserver/);
+
+  const normalized = normalizeInputConfig({ ...base, dms: true, context: 4 });
+  assert.equal(normalized.dms, true);
+  assert.deepEqual(normalized.context, { messages: 4, mode: "decision" });
+});

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Matrix input** ([Matrix Input](docs/matrix-input.md)): `@brainstem-dev/plugin-matrix/input`, input `messages`, reads Matrix rooms (ids or aliases) and direct messages (`dms`: user ids or `true`) and emits one observation per new message. Options: sender filters (`senders.allow` / `senders.deny`, with `*` wildcards; the account's own messages are skipped), earlier messages as context (`context.messages`), either for the decision (`mode: "decision"`) or only for destinations in `facts.context` (`mode: "output"`), `minimumDecision`, and paging limits. End-to-end encrypted rooms are not supported yet.
+
 ## 2.3.0 — 2026-12-01
 
 Remote Laya: cores can ask a Laya endpoint instead of running the model, and decide exactly the same. A remote core downloads and loads no model, so it is stateless, small and starts in seconds.
