@@ -8,20 +8,32 @@ import { tags } from "@lezer/highlight";
 import { basicSetup, EditorView } from "codemirror";
 import {
   Background,
+  BaseEdge,
   Controls,
+  EdgeLabelRenderer,
   Handle,
   Position,
   ReactFlow,
   useEdgesState,
   useNodesState
 } from "@xyflow/react";
-import { buildFlowModel } from "./flow/model.js";
+import { BODY_PADDING, HEADER_HEIGHT, ROW_HEIGHT, buildFlowModel } from "./flow/model.js";
 import NodeInspector from "./components/NodeInspector.jsx";
 
 const nodeTypes = {
-  brainstemNode: BrainstemNode,
-  handoffPill: HandoffPillNode
+  pluginNode: PluginNode,
+  coreNode: CoreNode,
+  columnLabel: ColumnLabelNode,
+  laneNode: LaneNode
 };
+
+const edgeTypes = {
+  redirect: RedirectEdge
+};
+
+// The selected item (row or core) and how to select one, for the
+// flow's node components.
+const FlowSelection = React.createContext({ selectedId: null, select: () => {} });
 
 const pages = [
   { id: "flow", label: "Flow", icon: "schema", permission: "dashboard:read" },
@@ -112,7 +124,7 @@ const editorHighlight = syntaxHighlighting(HighlightStyle.define([
 
 export default function App() {
   const [events, setEvents] = useState([]);
-  const [selectedNode, setSelectedNode] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
   const [clock, setClock] = useState(Date.now());
   const [page, setPageState] = useState(pageFromPath(window.location.pathname));
   const [settingsTab, setSettingsTabState] = useState(settingsTabFromPath(window.location.pathname));
@@ -136,15 +148,18 @@ export default function App() {
     }
     catch (error) {
       console.error("Failed to build flow graph", error);
-      return { nodes: [], edges: [], cores: [], nodeIdsFor: () => [], error };
+      return { nodes: [], edges: [], items: new Map(), cores: [], nodeIdsFor: () => [], error };
     }
   }, [topology, events, nodeTotals, clock]);
+  // The inspector follows the live item, so its counters keep updating.
+  const selectedNode = selectedId ? graph.items?.get(selectedId) ?? null : null;
+  const graphEdges = useMemo(() => highlightSelection(graph.edges, selectedId), [graph.edges, selectedId]);
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(graph.edges);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(graphEdges);
 
   useEffect(() => {
     setNodes(graph.nodes);
-    setEdges(graph.edges);
+    setEdges(graphEdges);
 
     if (flowInstance && page === "flow" && !autoFitDoneRef.current && graph.nodes.length > 1) {
       autoFitDoneRef.current = true;
@@ -152,7 +167,7 @@ export default function App() {
         flowInstance.fitView({ padding: 0.2, duration: 180 });
       });
     }
-  }, [flowInstance, graph, page, setEdges, setNodes]);
+  }, [flowInstance, graph, graphEdges, page, setEdges, setNodes]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -234,11 +249,12 @@ export default function App() {
     return () => source.close();
   }, [auth.user?.id]);
 
+  // Rows select themselves (FlowSelection); of the nodes only the
+  // core is an item.
   const onNodeClick = useCallback((_event, node) => {
-    // The transient handoff pill has nothing to inspect.
-    if (node.type === "handoffPill") return;
-    setSelectedNode(node);
+    if (node.type === "coreNode") setSelectedId("core");
   }, []);
+  const flowSelection = useMemo(() => ({ selectedId, select: setSelectedId }), [selectedId]);
 
   const nodeEvents = useMemo(() => {
     if (!selectedNode) {
@@ -285,6 +301,7 @@ export default function App() {
 
       <section className="page">
         {page === "flow" && (
+          <FlowSelection.Provider value={flowSelection}>
           <FlowPage
             nodes={nodes}
             edges={edges}
@@ -296,6 +313,7 @@ export default function App() {
             onNodeClick={onNodeClick}
             onInit={setFlowInstance}
           />
+          </FlowSelection.Provider>
         )}
         {page === "stats" && <StatsPage events={events} actualTheme={actualTheme} auth={auth} />}
         {page === "deliveries" && <DeliveriesPage auth={auth} />}
@@ -317,7 +335,7 @@ export default function App() {
           events={nodeEvents}
           allEvents={events}
           nodeIdsFor={graph.nodeIdsFor}
-          onClose={() => setSelectedNode(null)}
+          onClose={() => setSelectedId(null)}
         />
       )}
     </main>
@@ -802,6 +820,7 @@ function FlowPage({ nodes, edges, cores = [], structure, graphError, onNodesChan
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={onNodeClick}
@@ -874,91 +893,193 @@ function FlowNotice({ title, message }) {
   );
 }
 
-function BrainstemNode({ data }) {
-  const isInput = data.nodeType === "input";
-  const isCore = data.nodeType === "core";
-  const isDestination = data.nodeType === "destination";
+/*
+ * The selected item's wires stand out: its own wire, or every wire
+ * when the core is selected.
+ */
+function highlightSelection(edges, selectedId) {
+  if (!selectedId) return edges;
+
+  return edges.map(edge => {
+    const selected = selectedId === "core" || edge.data?.item === selectedId;
+    if (!selected || edge.type === "redirect") return selected ? { ...edge, className: `${edge.className ?? ""} edge-selected` } : edge;
+
+    return {
+      ...edge,
+      className: `${edge.className ?? ""} edge-selected`,
+      style: { ...edge.style, stroke: edge.data.color, strokeWidth: 2 }
+    };
+  });
+}
+
+const rowCenter = index => HEADER_HEIGHT + BODY_PADDING + index * ROW_HEIGHT + ROW_HEIGHT / 2;
+
+/*
+ * One plugin: a coloured header with the plugin name, then a row per
+ * configured input or destination. Each row is selectable and has
+ * its own connection point, so every id keeps its own wire.
+ */
+function PluginNode({ data }) {
+  const { selectedId, select } = React.useContext(FlowSelection);
+  const isInput = data.kind === "input";
 
   return (
-    <div
-      className={`node-card node-${data.nodeType}${data.active ? " is-active" : ""}`}
-      style={{ minHeight: data.height }}
-    >
-      {isCore && data.inputHandles.map(handle => (
-        <Handle
-          key={handle.id}
-          id={handle.id}
-          type="target"
-          position={Position.Left}
-          className={`node-handle stacked-handle${handle.active ? " is-handle-active" : ""}`}
-          style={{ top: `${handle.top}%` }}
-        />
-      ))}
-      {isCore && data.outputHandles.map(handle => (
-        <Handle
-          key={handle.id}
-          id={handle.id}
-          type="source"
-          position={Position.Right}
-          className={`node-handle stacked-handle${handle.active ? " is-handle-active" : ""}`}
-          style={{ top: `${handle.top}%` }}
-        />
-      ))}
-      {isDestination && (
-        <Handle id="in" type="target" position={Position.Left} className={`node-handle${data.handleActive || data.active ? " is-handle-active" : ""}`} />
-      )}
-
-      <div className="node-header">
-        <span>{data.nodeType}</span>
-        <span>{data.status}</span>
+    <div className={`plugin-node plugin-${data.kind}${data.active ? " is-active" : ""}`}>
+      <div className="plugin-node-header">
+        <span className="plugin-node-name" title={data.plugin ?? undefined}>{data.label}</span>
+        <span className="plugin-node-tag">{isInput ? "Input" : "Dest"} · {data.count}</span>
       </div>
-
-      <div className="node-title">{data.label}</div>
-      <div className="node-subtitle">{data.subtitle}</div>
-
-      <div className="node-meta">
-        {data.meta.map(item => (
-          <span key={item.label}>
-            <strong>{item.value}</strong>
-            {item.label}
-          </span>
+      <div className="plugin-node-rows">
+        {data.rows.map(row => (
+          <button
+            key={row.id}
+            type="button"
+            className={`plugin-row status-${row.status}${selectedId === row.id ? " is-selected" : ""}`}
+            aria-pressed={selectedId === row.id}
+            title={row.title || undefined}
+            onClick={event => {
+              event.stopPropagation();
+              select(row.id);
+            }}
+          >
+            <span className={`status-dot kind-${data.kind} status-${row.status}`} aria-hidden="true" />
+            <span className="plugin-row-label">{row.label}</span>
+            {row.status === "dead" && <span className="plugin-row-badge badge-dead">Dead</span>}
+            {row.status === "retrying" && <span className="plugin-row-badge badge-retrying">Retrying</span>}
+            {row.last !== "never" && <span className="plugin-row-last">{row.last}</span>}
+          </button>
         ))}
       </div>
 
-      {data.footnote && <div className="node-footnote">{data.footnote}</div>}
-
-      {/* Always mounted so its position is known before a handoff; only visible during one. */}
-      {isDestination && (
+      {data.rows.map((row, index) => isInput ? (
         <Handle
-          id="handoff-out"
+          key={`out-${row.handle}`}
+          id={`out-${row.handle}`}
           type="source"
           position={Position.Right}
-          className={`node-handle handoff-handle${data.handingOff ? " is-handle-active" : " is-hidden"}`}
           isConnectable={false}
+          className={`flow-port port-input${row.wireActive ? " is-active" : ""}`}
+          style={{ top: rowCenter(index) }}
         />
-      )}
+      ) : (
+        <React.Fragment key={`in-${row.handle}`}>
+          <Handle
+            id={`in-${row.handle}`}
+            type="target"
+            position={Position.Left}
+            isConnectable={false}
+            className={`flow-port port-destination status-${row.status}${row.wireActive ? " is-active" : ""}`}
+            style={{ top: rowCenter(index) }}
+          />
+          {row.redirects && (
+            <Handle
+              id={`redirect-${row.handle}`}
+              type="source"
+              position={Position.Right}
+              isConnectable={false}
+              className={`flow-port port-redirect${row.handingOff ? " is-active" : ""}`}
+              style={{ top: rowCenter(index) }}
+            />
+          )}
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
 
-      {isInput && (
-        <Handle id="out" type="source" position={Position.Right} className={`node-handle${data.handleActive || data.active ? " is-handle-active" : ""}`} />
-      )}
+function CoreNode({ data }) {
+  const { selectedId, select } = React.useContext(FlowSelection);
+
+  return (
+    <div
+      className={`core-node status-${data.status}${data.active ? " is-active" : ""}${selectedId === "core" ? " is-selected" : ""}`}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selectedId === "core"}
+      aria-label={`${data.label}: ${data.subtitle}`}
+      onKeyDown={event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          select("core");
+        }
+      }}
+    >
+      <Handle id="in" type="target" position={Position.Left} isConnectable={false} className="flow-port port-core" />
+      <div className="core-node-header">
+        <span>{data.label}</span>
+        <span className="plugin-node-tag">Core</span>
+      </div>
+      <div className="core-node-body">
+        <span className="core-node-summary">{data.subtitle}</span>
+        <span className="core-node-status">
+          <span className={`status-dot kind-core status-${data.status}`} aria-hidden="true" />
+          {data.status} · {data.decisions} decision{data.decisions === 1 ? "" : "s"}
+        </span>
+        {data.footnote && <span className="core-node-footnote">{data.footnote}</span>}
+      </div>
+      <Handle id="out" type="source" position={Position.Right} isConnectable={false} className="flow-port port-core" />
+      <Handle id="redirect" type="target" position={Position.Bottom} isConnectable={false} className="flow-port port-core" />
+    </div>
+  );
+}
+
+function ColumnLabelNode({ data }) {
+  return <div className="flow-column-label">{data.label}</div>;
+}
+
+function LaneNode({ data }) {
+  return (
+    <div className="redirect-lane">
+      <span>{data.label}</span>
     </div>
   );
 }
 
 /*
- * The transient "handing off" node right of a destination, linked
- * by an ordinary edge. It has the destination's fixed height and
- * y (see flow/model.js), with the pill centred, so both
- * connection dots are level.
+ * A destination handing observations back to the core: out to the
+ * right, down to its lane under the graph, along it, and up into the
+ * core's bottom.
  */
-function HandoffPillNode({ data }) {
+function RedirectEdge({ id, sourceX, sourceY, targetX, targetY, data, style }) {
+  const radius = 12;
+  const right = sourceX + 24;
+  const lane = data.laneY;
+  const path = [
+    `M ${sourceX} ${sourceY}`,
+    `H ${right - radius}`,
+    `Q ${right} ${sourceY} ${right} ${sourceY + radius}`,
+    `V ${lane - radius}`,
+    `Q ${right} ${lane} ${right - radius} ${lane}`,
+    `H ${targetX + radius}`,
+    `Q ${targetX} ${lane} ${targetX} ${lane - radius}`,
+    `V ${targetY + 6}`
+  ].join(" ");
+
   return (
-    <div className="handoff-pill-slot">
-      <Handle id="in" type="target" position={Position.Left} className="node-handle handoff-handle is-handle-active" isConnectable={false} />
-      <div className="handoff-pill" title={`${data.destinationId} is handing an observation back to the core`}>
-        {data.label}
-      </div>
-    </div>
+    <>
+      <BaseEdge id={id} path={path} className="redirect-edge-path" style={style} />
+      <path
+        className="redirect-edge-arrow"
+        d={`M ${targetX - 5} ${targetY + 13} L ${targetX} ${targetY + 6} L ${targetX + 5} ${targetY + 13}`}
+      />
+      <EdgeLabelRenderer>
+        <div
+          className={`redirect-pill nodrag nopan${data.active ? " is-active" : ""}`}
+          style={{ transform: `translate(-50%, -50%) translate(${right - 120}px, ${lane}px)` }}
+        >
+          <span className="fw-icon" aria-hidden="true">replay</span>
+          {data.label}
+        </div>
+        {data.first && (
+          <div
+            className="redirect-caption nodrag nopan"
+            style={{ transform: `translate(${targetX + 12}px, ${targetY + 10}px)` }}
+          >
+            Re-decide
+          </div>
+        )}
+      </EdgeLabelRenderer>
+    </>
   );
 }
 

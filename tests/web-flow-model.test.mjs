@@ -37,22 +37,53 @@ const handoffRun = [
   event("brainstem.destination.failed", { plugin: "@brainstem/matrix", destination: "room", destinationId: "ops-room", observationId: "agentos:log-triage:log:app:errors", dead: false }, 22)
 ];
 
-const node = (model, id) => model.nodes.find(candidate => candidate.id === id);
+// Items: the rows and the core, what the inspector shows.
+const node = (model, id) => model.items.get(id);
+const graphNode = (model, id) => model.nodes.find(candidate => candidate.id === id);
 const edge = (model, id) => model.edges.find(candidate => candidate.id === id);
 
-test("the flow is built from the topology, one node per configured id", () => {
+test("the flow is built from the topology: one node per plugin, one row per configured id", () => {
   const model = buildFlowModel({ topology, events: [], now: NOW });
 
   assert.equal(model.structure, "topology");
-  assert.deepEqual(model.nodes.map(candidate => candidate.id), [
+  assert.deepEqual([...model.items.keys()], [
     "input:test-app-log",
     "core",
     "destination:log-triage",
     "destination:issue-summary",
     "destination:ops-room"
-  ], "two tasks of one plugin are two nodes");
+  ]);
   assert.equal(node(model, "destination:issue-summary").data.label, "issue-summary");
   assert.equal(node(model, "destination:issue-summary").data.subtitle, "@brainstem/agentos-runner.default");
+
+  const plugins = model.nodes.filter(candidate => candidate.type === "pluginNode");
+  assert.deepEqual(plugins.map(candidate => [candidate.id, candidate.data.label, candidate.data.rows.map(row => row.id)]), [
+    ["plugin:input:@brainstem/log-file", "log-file", ["input:test-app-log"]],
+    ["plugin:destination:@brainstem/agentos-runner", "agentos-runner", ["destination:log-triage", "destination:issue-summary"]],
+    ["plugin:destination:@brainstem/matrix", "matrix", ["destination:ops-room"]]
+  ], "two tasks of one plugin are two rows of one node");
+
+  const runner = graphNode(model, "plugin:destination:@brainstem/agentos-runner");
+  assert.equal(runner.data.count, 2);
+  assert.ok(runner.height > graphNode(model, "plugin:destination:@brainstem/matrix").height);
+
+  // Every row keeps its own wire.
+  const wire = id => edge(model, id);
+  assert.deepEqual(
+    [wire("edge-input-test-app-log").source, wire("edge-input-test-app-log").sourceHandle, wire("edge-input-test-app-log").target, wire("edge-input-test-app-log").targetHandle],
+    ["plugin:input:@brainstem/log-file", "out-test-app-log", "core", "in"]
+  );
+  assert.deepEqual(
+    [wire("edge-destination-issue-summary").source, wire("edge-destination-issue-summary").target, wire("edge-destination-issue-summary").targetHandle],
+    ["core", "plugin:destination:@brainstem/agentos-runner", "in-issue-summary"]
+  );
+  assert.equal(wire("edge-destination-issue-summary").data.item, "destination:issue-summary");
+
+  // Columns: inputs, core, destinations.
+  const x = id => graphNode(model, id).position.x;
+  assert.ok(x("plugin:input:@brainstem/log-file") < x("core"));
+  assert.ok(x("core") < x("plugin:destination:@brainstem/matrix"));
+  assert.ok(!model.nodes.some(candidate => candidate.type === "laneNode"), "no redirect lane without handoffs");
 });
 
 test("the core pool node summarises the registered cores", () => {
@@ -71,41 +102,50 @@ test("the core pool node summarises the registered cores", () => {
   assert.equal(node(drift, "core").data.footnote, "cores loaded different configs");
 });
 
-test("a handoff shows briefly as a pill node linked to the destination, then disappears", () => {
+test("a destination that hands off gets a redirect wire to the core, animated while it happens", () => {
   // The report was decided at 21 s; 4 s later the handoff is live.
   const live = buildFlowModel({ topology, events: handoffRun, now: Date.parse(at(25)) });
-  const stamp = Date.parse(at(21));
 
-  assert.ok(!live.nodes.some(candidate => candidate.id.startsWith("input:destination")), "no fake input node");
+  assert.ok(!live.items.has("input:destination:log-triage"), "no fake input");
 
-  const pill = node(live, `handoff:log-triage:${stamp}`);
-  assert.equal(pill.type, "handoffPill");
-  assert.equal(pill.selectable, false);
-  assert.deepEqual(pill.data, { label: "↩ handing off", destinationId: "log-triage" });
-  assert.ok(pill.position.x > node(live, "destination:log-triage").position.x, "right of its destination");
-  assert.equal(pill.position.y, node(live, "destination:log-triage").position.y, "same y as its destination");
-  assert.equal(pill.height, node(live, "destination:log-triage").height, "same fixed height, so the dots line up");
-  assert.ok(pill.height > 0);
+  const redirect = edge(live, "edge-redirect-log-triage");
+  assert.equal(redirect.type, "redirect");
+  assert.equal(redirect.source, "plugin:destination:@brainstem/agentos-runner");
+  assert.equal(redirect.sourceHandle, "redirect-log-triage");
+  assert.equal(redirect.target, "core");
+  assert.equal(redirect.targetHandle, "redirect");
+  assert.equal(redirect.animated, true);
+  assert.equal(redirect.data.label, "log-triage → Core pool");
+  assert.ok(!live.edges.some(candidate => candidate.id === "edge-redirect-issue-summary"));
 
-  const link = edge(live, `edge-handoff-log-triage-${stamp}`);
-  assert.equal(link.source, "destination:log-triage");
-  assert.equal(link.sourceHandle, "handoff-out");
-  assert.equal(link.target, pill.id);
-  assert.equal(link.targetHandle, "in");
-  assert.equal(link.type, "default", "an ordinary edge");
-  assert.equal(link.animated, true);
+  const lane = graphNode(live, "redirect-lane");
+  assert.equal(lane.type, "laneNode");
+  const bottom = Math.max(...live.nodes
+    .filter(candidate => candidate.type === "pluginNode" || candidate.type === "coreNode")
+    .map(candidate => candidate.position.y + candidate.height));
+  assert.ok(redirect.data.laneY > bottom, "the lane runs under the graph");
 
-  assert.equal(node(live, "destination:log-triage").data.handingOff, true);
-  assert.equal(node(live, "destination:issue-summary").data.handingOff, false);
+  const row = graphNode(live, "plugin:destination:@brainstem/agentos-runner").data.rows[0];
+  assert.deepEqual([row.id, row.redirects, row.handingOff], ["destination:log-triage", true, true]);
   assert.equal(node(live, "core").data.active, true, "the core lights up as for any decision");
 
-  // Once HANDOFF_VISIBLE_MS has passed, only the count remains.
-  const later = buildFlowModel({ topology, events: handoffRun, now: stamp + HANDOFF_VISIBLE_MS + 1 });
-  assert.ok(!later.nodes.some(candidate => candidate.type === "handoffPill"));
-  assert.ok(!later.edges.some(candidate => candidate.id.startsWith("edge-handoff-")));
+  // Once HANDOFF_VISIBLE_MS has passed the wire stays, at rest, with the count.
+  const later = buildFlowModel({ topology, events: handoffRun, now: Date.parse(at(21)) + HANDOFF_VISIBLE_MS + 1 });
+  assert.equal(edge(later, "edge-redirect-log-triage").animated, false);
   assert.equal(node(later, "destination:log-triage").data.handingOff, false);
   assert.ok(node(later, "destination:log-triage").data.meta.some(item => item.label === "handoffs" && item.value === 1));
   assert.equal(node(later, "destination:ops-room").data.status, "retrying");
+});
+
+test("a dead destination shows on its row and wire", () => {
+  const dead = [
+    event("brainstem.destination.failed", { destinationId: "ops-room", plugin: "@brainstem/matrix", destination: "room", dead: true }, 15)
+  ];
+  const model = buildFlowModel({ topology, events: dead, now: Date.parse(at(200)) });
+
+  assert.equal(node(model, "destination:ops-room").data.status, "dead", "stays dead after the activity window");
+  assert.equal(edge(model, "edge-destination-ops-room").data.dead, true);
+  assert.equal(edge(model, "edge-destination-ops-room").style.strokeDasharray, "5 5");
 });
 
 test("events are attributed to nodes by id", () => {
@@ -130,8 +170,8 @@ test("events from older runtimes map onto configured ids", () => {
 
   assert.deepEqual(model.nodeIdsFor(legacy[0]), ["destination:ops-room"]);
   assert.deepEqual(model.nodeIdsFor(legacy[1]), ["core"]);
-  assert.equal(node(model, "destination:log-triage").data.handingOff, true, "a legacy handoff shows the same tag");
-  assert.ok(!model.nodes.some(candidate => candidate.id === "input:destination:log-triage"));
+  assert.equal(node(model, "destination:log-triage").data.handingOff, true, "a legacy handoff shows the same way");
+  assert.ok(!model.items.has("input:destination:log-triage"));
   assert.deepEqual(model.nodeIdsFor(legacy[2]), ["destination:@brainstem/agentos-runner:default"]);
 });
 
@@ -151,7 +191,7 @@ test("without a topology the flow falls back to snapshot and events", () => {
   assert.ok(node(model, "destination:@brainstem/http-json:default"), "a snapshot destination without id keeps its plugin key");
   assert.ok(node(model, "destination:ops-room"), "destinations seen only in events are added");
   assert.equal(node(model, "destination:log-triage").data.handingOff, true);
-  assert.ok(!model.nodes.some(candidate => candidate.id.startsWith("input:destination")));
+  assert.ok(![...model.items.keys()].some(id => id.startsWith("input:destination")));
 });
 
 test("the polling core is shown on inputs once there are several cores", () => {
@@ -164,7 +204,7 @@ test("the polling core is shown on inputs once there are several cores", () => {
 
 test("a malformed event does not break the model", () => {
   const model = buildFlowModel({ topology, events: [null, { kind: 42 }, ...handoffRun], now: NOW });
-  assert.equal(model.nodes.length, 5);
+  assert.equal(model.items.size, 5);
 });
 
 test("node counters prefer database totals over the event window", () => {
