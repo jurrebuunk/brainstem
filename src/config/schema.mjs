@@ -51,6 +51,12 @@ export const CONFIG_SCHEMA = {
     $schema: { type: "string" },
     comment: { type: "string" },
     inputs: { type: "array", items: { $ref: "#/$defs/input" } },
+    // Named policy + questions sets that inputs (and destinations,
+    // for what they hand back) select with `profile`.
+    profiles: {
+      type: "object",
+      additionalProperties: { $ref: "#/$defs/profile" }
+    },
     destinations: { type: "array", items: { $ref: "#/$defs/destination" } },
     policy: { $ref: "#/$defs/policy" },
     laya: { $ref: "#/$defs/laya" },
@@ -72,6 +78,7 @@ export const CONFIG_SCHEMA = {
         module: { type: "string", minLength: 1 },
         input: { type: "string", minLength: 1 },
         intervalMs: { type: "integer", minimum: 1 },
+        profile: { type: "string", minLength: 1 },
         baseDir: { type: "string" },
         retry,
         config: { $ref: "#/$defs/pluginConfig" }
@@ -86,6 +93,7 @@ export const CONFIG_SCHEMA = {
         id: { $ref: "#/$defs/id" },
         module: { type: "string", minLength: 1 },
         destination: { type: "string", minLength: 1 },
+        profile: { type: "string", minLength: 1 },
         baseDir: { type: "string" },
         decisions: stringList({ enum: DECISIONS }),
         routes: stringList(),
@@ -117,6 +125,47 @@ export const CONFIG_SCHEMA = {
           type: "object",
           required: ["actionable"],
           properties: { actionable: threshold },
+          additionalProperties: false
+        }
+      },
+      additionalProperties: false
+    },
+
+    // A profile overrides policy sections and questions one by one;
+    // what it leaves out comes from the top-level policy and laya.
+    profile: {
+      type: "object",
+      properties: {
+        comment: { type: "string" },
+        policy: {
+          type: "object",
+          properties: {
+            dispatch: {
+              type: "object",
+              properties: { attention: threshold, actionable: threshold },
+              additionalProperties: false
+            },
+            queue: {
+              type: "object",
+              properties: { actionable: threshold, severity: threshold },
+              additionalProperties: false
+            },
+            actionableQueue: {
+              type: "object",
+              properties: { actionable: threshold },
+              additionalProperties: false
+            }
+          },
+          additionalProperties: false
+        },
+        laya: {
+          type: "object",
+          properties: {
+            questions: {
+              type: "object",
+              additionalProperties: { $ref: "#/$defs/question" }
+            }
+          },
           additionalProperties: false
         }
       },
@@ -265,7 +314,35 @@ export function validateConfigSpec(spec) {
   const plain = plainDataErrors(spec);
   if (plain.length > 0) return plain;
 
-  return validate(CONFIG_SCHEMA, spec).map(error => `${error.path}: ${error.message}`);
+  const errors = validate(CONFIG_SCHEMA, spec).map(error => `${error.path}: ${error.message}`);
+  if (errors.length > 0) return errors;
+
+  return profileReferenceErrors(spec);
+}
+
+/*
+ * Profile names are ids, and every `profile` an input or
+ * destination names must exist in `profiles`.
+ */
+function profileReferenceErrors(spec) {
+  const known = new Set(Object.keys(spec.profiles ?? {}));
+  const errors = [];
+
+  for (const name of known) {
+    if (!/^[A-Za-z0-9._-]+$/.test(name)) {
+      errors.push(`/profiles/${name}: profile names may only contain letters, digits, '.', '_' and '-'`);
+    }
+  }
+
+  for (const list of ["inputs", "destinations"]) {
+    (spec[list] ?? []).forEach((entry, index) => {
+      if (entry.profile && !known.has(entry.profile)) {
+        errors.push(`/${list}/${index}/profile: unknown profile '${entry.profile}' (define it under profiles)`);
+      }
+    });
+  }
+
+  return errors;
 }
 
 export class ConfigValidationError extends Error {

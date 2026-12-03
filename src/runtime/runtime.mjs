@@ -1697,6 +1697,9 @@ export class BrainstemRuntime {
           pollId,
           ...(span.traceparent ? { trace: span.traceparent } : {}),
           origin: { kind: "input", id: checkpointKey },
+          // The input entry's decision profile (config.profiles),
+          // resolved by the core that decides it.
+          ...(entry.profile ? { profile: entry.profile } : {}),
           input: {
             id: checkpointKey,
             plugin: plugin.name,
@@ -1993,12 +1996,14 @@ export class BrainstemRuntime {
       emissionId,
       pollId = null,
       input = {},
-      origin = legacyOrigin(job.payload)
+      origin = legacyOrigin(job.payload),
+      profile = null
     } = job.payload;
 
     const decision =
       await this.brainstem.process(
-        observation
+        observation,
+        { profile }
       );
 
     const loadedInput =
@@ -2045,7 +2050,8 @@ export class BrainstemRuntime {
       pollId,
       decision: decisionPayload.decision,
       route: decisionPayload.route,
-      reason: decisionPayload.reason
+      reason: decisionPayload.reason,
+      profile
     };
 
     this.logger[
@@ -2310,7 +2316,10 @@ export class BrainstemRuntime {
                 name: item.destinationName,
                 depth: depth + 1,
                 lineage: [...lineage, item.id]
-              }
+              },
+              // A destination entry's profile applies to the
+              // observations it hands back.
+              ...(item.entry.profile ? { profile: item.entry.profile } : {})
             }
           })),
           { executor }

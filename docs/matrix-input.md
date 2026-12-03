@@ -163,6 +163,14 @@ The checkpoint stores the last message seen per room: `{ rooms: { "<roomId>": { 
 
 If a room can't be resolved or read (not joined, unknown alias), the input logs a warning and goes on with the other rooms. The poll fails only when every room fails, and then the runtime retries it.
 
+## Deciding on chat messages
+
+The default questions ask whether an observation is a technical problem, so most chat messages are decided `ignore`. Give the input a [decision profile](configuration.md#decision-profiles) with chat questions, for example the `chat` profile shown there:
+
+```js
+inputs: [{ id: "matrix-dm", module: "@brainstem-dev/plugin-matrix/input", input: "messages", profile: "chat", config: { ... } }]
+```
+
 ## Routing
 
 Matrix observations have `source.type` `"matrix"`, so a destination can select them:
