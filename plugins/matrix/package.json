@@ -1,6 +1,6 @@
 {
   "name": "@brainstem-dev/plugin-matrix",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Brainstem Matrix plugin: notify a Matrix room (destination), and read rooms and direct messages (input, at ./input).",
   "type": "module",
   "main": "index.mjs",

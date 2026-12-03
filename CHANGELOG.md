@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.5.0 — 2026-12-03
 
 - **Decision profiles** ([Decision profiles](docs/configuration.md#decision-profiles)): `profiles` holds named sets of policy and questions, and an input or destination entry picks one with `profile`. A profile overrides policy sections and questions one by one over the top-level `policy` and `laya`. Observations from that input, or handed back by that destination, are decided with it. Decisions carry `profile`, each profile has its own decision cache, and an unknown `profile` fails config validation. Without profiles nothing changes.
 
