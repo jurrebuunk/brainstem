@@ -1,0 +1,35 @@
+# GitHub token for the GitHub issues inputs (@brainstem-dev/plugin-github-issues),
+# env GITHUB_ISSUES_TOKEN: reads issues of Jurre's repos, public and private.
+# Passed to the pods with envFrom in release.yaml.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: brainstem-github
+    namespace: brainstem
+type: Opaque
+stringData:
+    GITHUB_ISSUES_TOKEN: ENC[AES256_GCM,data:pS9ZEM/e6dNdZwdg8mdlcC5+bl1ExZtdgCkeayH+TrAsJ2w68B6kog==,iv:FU+CJuKNjqHGn5oENBm8HYTial9qmSdSbk4V3TFWsn0=,tag:P1eN7luKVI41P76+CDcLwg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBIWW96WERnMnpPOFBlYWg1
+            Y3p5ZHRKbzFxcXU5T0Y0UndscFJoSk9wT2owCmVoc2xOQWFUSEhzbG0zQ0NCdFhP
+            NlV0YWxkUllDQitWcDN5VFJMcHpGU0EKLS0tIEoyTFl1UHBESmFMK0p3bmFUazJ2
+            TldmcFpCRnZ2WlBjKzlnL2NrNU9qMVUK+HZQBGhk49uZip+hBWLS0XCjDDLFJym4
+            DmNEjMKrbmzKhFwAfd2WvQp6N5QzmoAi1RhKQqgjZy3MAm438r5DcA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBZa0tWR29MV3Y3TnFwOFl1
+            bjZrbzZEckZSMkk3THVSVUM2S3lXNTJlbG13CkJXMXhtY1JXb3FxMzJMdGw3QmlI
+            ajBDRWV3U0dlbFZzMHFHNnBtNlY1ZG8KLS0tIHQzaHBYbFJIanhlcWxWaTdaSHpL
+            a3BFVENoVS9wblVkbkIxRll1UFdaZkkKNi5giLQGyvxxwbVd3EG++Xy3+CPXjCpc
+            MI+5G5Hww5xkvEojVIWhuHDNrppqxiPXMpFqjA1V5n0+Pqnkf5XObQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-04T15:45:41Z"
+    mac: ENC[AES256_GCM,data:XItIYKy+xLTQdN0X2DmZoqimoyG+e83u0uUEnuWHPgeWLl2yBgrGq/XahjD1vOk6rtHrGIRRw5gXKPewWob8/BJ501jzXs6SS7phEn+bp8Aw2dF/5zcuZlQOeAsU+1ImP5hgQ1SFfr4O0Ys6xaaGnromu+2SQwQHtZphdOfCpMo=,iv:IPEBTKea/fLffI8x10OjqreNm+qybgDMDb82H4Pnaoc=,tag:X90TWm3EHk22sVt7Bk8NLQ==,type:str]
+    version: 3.13.3

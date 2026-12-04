@@ -1,6 +1,6 @@
-# Tokens for the bitch destination (@brainstem-dev/plugin-hermes):
-# bitch's API_SERVER_KEY (hgd1-hermes credentials) and its kanban intake
-# token (hgd1-hermes deploy/bitch/kanban-intake.sops.yaml). Passed to the
+# Tokens for the Hermes destinations (@brainstem-dev/plugin-hermes), per
+# agent (bitch, bob): its API_SERVER_KEY (hgd1-hermes credentials) and its
+# kanban intake token (hgd1-hermes deploy/<agent>/kanban-intake.sops.yaml). Passed to the
 # pods with envFrom in release.yaml.
 apiVersion: v1
 kind: Secret
@@ -9,29 +9,31 @@ metadata:
     namespace: brainstem
 type: Opaque
 stringData:
-    HERMES_BITCH_TOKEN: ENC[AES256_GCM,data:cO8CflZmCkuCpDmO4pm+MzHRJTgWg0gOS0mQDFANy+P7GcjXTP4vFBTryg==,iv:kwLGNthNYCT2agEn0xf35KxLmEiMPHiFhOyGUQ4mrEY=,tag:qsKOmp9Tl9FByDKn7CvW7g==,type:str]
-    HERMES_BITCH_KANBAN_TOKEN: ENC[AES256_GCM,data:ZFzri4YJpXucZHpP/hBe5S5IaRfVX2CoSHsULKQPLzrQjhmXUGsZCO/NA3wPpEmUyo6pKi3eCVgmDc21Pd5Y3Q==,iv:Wj06LolyHudwMTDyTXEsF3kyYqU1ZZ0zf+/0ire2vVc=,tag:uL8VOikYf8iYjWMC9tKu1A==,type:str]
+    HERMES_BITCH_TOKEN: ENC[AES256_GCM,data:2RqILFLOkSeDsW4jJvbmLUmxgyvh0bA8RqJqRg7nygsB18IB5f29tAeeHQ==,iv:Y9cUJ56OduFbntirWVgQJDTFhqUNPS7LGnes8bCfeDQ=,tag:bHQJNu4O/vUtOw6HHDBzng==,type:str]
+    HERMES_BITCH_KANBAN_TOKEN: ENC[AES256_GCM,data:YCVJyl21Stmi3lLm4+hEc/8y49EM1RoFNB1ffVlPDfQZGR8txi/UIb/LDXdg4EDT8bCOySeVqD0R72P0O53mlw==,iv:BYPM/oiYJX1mNt8tjKwSYZlJ1yysVuQa9lsaYxDosUw=,tag:APVAzd/o/7VvFZ/OB1Eqtw==,type:str]
+    HERMES_BOB_TOKEN: ENC[AES256_GCM,data:hQHAUargZkqR05NxyopScN+5852dEOMJxOonm3R9R9m/q0KIg9zZa9vXmQ==,iv:YeDUO0MVipTDJZ9p0iLlVQlJTQ/OXU1KvKNGOzNRiTs=,tag:l3jYifW/m1k9nVTa3dxSmA==,type:str]
+    HERMES_BOB_KANBAN_TOKEN: ENC[AES256_GCM,data:0f8Q0nB2LvkXLF0qfPjl44z3jgn3QSTuIlOi/nG24MhrM1MdJCuUxh7VNA==,iv:5Djt2xpslHRBptfUxfUVONGSBQT5QMFMSXOb68097QQ=,tag:SQymWWkHyejo03t4Vqx0WA==,type:str]
 sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA1UFNxUTZwR051enY0WTUx
-            YlovdkdNS2FZa0l3MU5aZitmbDdINjQwNGdFCk5MNEZ3SXhJejFHUzU2eUxuWG53
-            SWJLbW9INHVZYnM3N25oRWZ5R05DUGcKLS0tIHQ1akN2bXBrWGFNWkpYWDk3cFZt
-            Tk9CaTdqeFU1a2hsQmdreXA1TzE0ZmMKDRcfp+pCOCt3iB12vR5g33cKg8oweVVZ
-            Yz+qLclMG01iGBHAu2Wfoaf+oPFMSKirAdsXBPxHKCJu9IzpvG2l4g==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB2V2lUdms2VlpEUUx0dzVk
+            aDl3N3VZZXpqV01ZbTJQOXFWc2hOeXlIY2tvCmxxZ2YwZHJXY25aRWtEUEFSSzNF
+            NmVzUzFxbGdKSFBUN1NXeTlsckFLNmMKLS0tIGxDN2RVakJqaG8xYlRiYStJdS9t
+            NE1tZWhjS1dpcldQR1NYVzF4d2xYUk0KWV9zcA0Kzj/FP5QqDG/sZ/sB/D5333i7
+            W1rrkqcOEwNFeUtNASeN9NexQ0BbIULVYFvPdNS1kJKa3QwrFWwxFA==
             -----END AGE ENCRYPTED FILE-----
           recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBmS3BYcnNxU3dxMEk1U1h1
-            bVJKaERzbmI1M3dvbkR3SGlJVlJwWWlObVM0CmxDSVdHbzhCeU1KY1pwVEZNR2lq
-            SjBRWEVqTjhJa0xyemx1bldVR0dJRlkKLS0tIGxsMVdZSHFxVFJaRDdRUEhSSVdC
-            TzBHM1hKdzVHNmdpQ0hSTldJVm0zUUEKmkI/2TJ9kE65SdkJ41WzbBuYa+NT0809
-            vCBPTlIy4VKTjcmjTgZf46brZYuKnZ9LU6VMXpZCba9s0J+zacAPfg==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBpcjk5NDFTQXZnbEgweEFY
+            dUgvekhYVXVaK1ZDdWF6c2hGK21lK0pXbFFFCklCdDdDZVVLSnYyQktzbytCQXVk
+            TnpnM3VGWkpyZCs4L1QzU1VFVmlyL3cKLS0tIDkwdXF2UXNDS2h3Q2dmdGwyR1V6
+            N2h0U3NNbWc5T0poa1R0RXNyZitsancKvxmiqrXY6weFB1G+qpDenvl5pZ2rpjAJ
+            Mo715ae4nDWV5pAVdoUA55gSLTGPeLjAdqrSWeMR+isFqtcdDw61Jw==
             -----END AGE ENCRYPTED FILE-----
           recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
     encrypted_regex: ^(data|stringData)$
-    lastmodified: "2026-12-03T18:28:34Z"
-    mac: ENC[AES256_GCM,data:2fq4PRDdPstAp25eyp7WzKuEr8wZI1PAPr3Xmjz20pg33A/PIP0rkukHMj4uZ+0xDzN2qOtXMCoCxL6HZtZdKIZXnrX7TwyxHQybXqLpP7W/DvuTrzxH5H5+xIIIDdXyCR1045BXRhncegO6na/g3owVR+Ae28t3ghK+IJeJUSQ=,iv:PTYvta2/3Qo6qCIYtMFcdCKIgHArkL7seDQ4ZnMDNwE=,tag:0zhQuw96cz+ms1j3bJnZrQ==,type:str]
+    lastmodified: "2026-12-04T15:45:41Z"
+    mac: ENC[AES256_GCM,data:WKYlJLly5uO6E5d2niiFiXPu56MwcAPHxnFHc91la8Mep3/TcH/2Da3kviELDtOpDCPAmawqoRn9PM24ZKQfEIfED8j+fpnSHRlmj0TTAFATCJ21ymXoylZAiv5m6uO6kgLMUEhaGDlmFVMF0CQ2IURoYDg5Py3O2MMvShJMcIk=,iv:zJhktSioO14ucYjELX4weVHlaArWgMZVeKCLOep80g8=,tag:fjZDD1bb6FJ/qNqjq0S9UA==,type:str]
     version: 3.13.3
