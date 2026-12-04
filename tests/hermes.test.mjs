@@ -321,6 +321,19 @@ test("queue puts a task on the kanban board, once per delivery", async () => {
   });
 });
 
+test("queue.title templates the card title, triage starts it in triage", async () => {
+  const hermes = fakeHermes();
+  const output = message("t", "please look", { decision: "queue" });
+
+  await withHermes(hermes, async () => {
+    await deliver(output, { config: { queue: { intakeUrl: INTAKE, intakeToken: "intake-token", triage: true, title: "{source.type}/{missing.path}: {title}" } } });
+
+    const post = hermes.calls.find(call => call.origin === INTAKE);
+    assert.equal(post.body.title, "matrix/: Message from Jurre in DM");
+    assert.equal(post.body.triage, true);
+  });
+});
+
 test("sessions rotate daily at the configured local time and after maxTurns", async () => {
   const daily = { atMinutes: 4 * 60, timeZone: "Europe/Amsterdam" };
   // 02:30 and 03:59 Amsterdam (UTC+1) are still the previous day.

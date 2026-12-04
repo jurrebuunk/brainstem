@@ -80,6 +80,7 @@ function normalizeQueue(queue) {
     assignee: optionalString(queue.assignee, "queue.assignee"),
     priority: integer(queue.priority ?? 0, "queue.priority"),
     triage: queue.triage === true,
+    title: optionalString(queue.title, "queue.title"),
     skills: stringList(queue.skills, "queue.skills"),
     maxRuntimeSeconds:
       queue.maxRuntimeSeconds === undefined

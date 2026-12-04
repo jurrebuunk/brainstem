@@ -65,7 +65,8 @@ queue.intakeTokenEnv
 queue.tenant        // default "brainstem"
 queue.assignee      // default: the intake's (the agent's own profile)
 queue.priority      // default 0
-queue.triage        // default false
+queue.triage        // default false: tasks start in ready and the agent picks them up; true: in triage, until you move them to ready
+queue.title         // optional card title template, e.g. "{source.name}#{data.number}: {title}" (dotted paths into the observation; default its title)
 queue.skills        // optional list
 queue.maxRuntimeSeconds
 

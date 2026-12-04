@@ -73,8 +73,13 @@ export function taskFor(hermes, output) {
   const observation =
     output.payload.observation.payload;
 
+  const title =
+    hermes.queue.title
+      ? fillTemplate(hermes.queue.title, observation)
+      : observation.title;
+
   return {
-    title: truncate(observation.title, 200),
+    title: truncate(title, 200),
     body: promptFor(hermes, output)
   };
 }
@@ -86,4 +91,17 @@ export function truncate(text, maxLength) {
   return value.length <= maxLength
     ? value
     : `${value.slice(0, maxLength - 1)}…`;
+}
+
+/*
+ * "{source.name}#{data.number}: {title}": each {path} is a dotted path
+ * into the observation payload; a missing value becomes "".
+ */
+export function fillTemplate(template, payload) {
+  return template.replace(/\{([\w.]+)\}/g, (_, path) => {
+    const value =
+      path.split(".").reduce((node, key) => node?.[key], payload);
+
+    return value === undefined || value === null ? "" : String(value);
+  });
 }
