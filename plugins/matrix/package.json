@@ -1,6 +1,6 @@
 {
   "name": "@brainstem-dev/plugin-matrix",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "description": "Brainstem Matrix plugin: chat messages out (replies to the message they answer, Markdown), and rooms and direct messages in (input, at ./input).",
   "type": "module",
   "main": "index.mjs",

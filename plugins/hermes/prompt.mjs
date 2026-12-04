@@ -13,7 +13,9 @@ export function promptFor(hermes, output) {
     output.payload.decision.payload;
 
   if (observation.source?.type === "hermes" && observation.data?.hermes?.request) {
-    return repromptFor(observation);
+    return observation.source.name === hermes.name
+      ? repromptFor(observation)
+      : forwardedFor(hermes, observation);
   }
 
   const lines = [];
@@ -34,6 +36,10 @@ export function promptFor(hermes, output) {
       "",
       "New message:"
     );
+  }
+
+  if (hermes.prompt.title && observation.title) {
+    lines.push(observation.title, "");
   }
 
   lines.push(
@@ -67,14 +73,50 @@ function repromptFor(observation) {
 }
 
 /*
+ * Another agent's answer handed on to this one (e.g. a triage agent
+ * passing an issue to a coding agent): the original request, then
+ * that agent's notes.
+ */
+function forwardedFor(hermes, observation) {
+  const { request, reply } =
+    observation.data.hermes;
+
+  const lines = [];
+
+  if (hermes.prompt.instructions) {
+    lines.push(hermes.prompt.instructions, "");
+  }
+
+  if (hermes.prompt.title && request?.title) {
+    lines.push(request.title, "");
+  }
+
+  lines.push(
+    request?.message ?? "(unknown)",
+    "",
+    `(via Brainstem: ${request?.source?.type ?? "?"}/${request?.source?.name ?? "?"}, ${request?.type ?? "?"}${request?.data?.url ? `, ${request.data.url}` : ""})`,
+    "",
+    `Notes from ${observation.source.name}:`,
+    reply ?? observation.message
+  );
+
+  return lines.join("\n");
+}
+
+/*
  * A kanban task for one delivery: title and body.
  */
 export function taskFor(hermes, output) {
   const observation =
     output.payload.observation.payload;
 
+  const title =
+    hermes.queue.title
+      ? fillTemplate(hermes.queue.title, observation)
+      : observation.title;
+
   return {
-    title: truncate(observation.title, 200),
+    title: truncate(title, 200),
     body: promptFor(hermes, output)
   };
 }
@@ -86,4 +128,17 @@ export function truncate(text, maxLength) {
   return value.length <= maxLength
     ? value
     : `${value.slice(0, maxLength - 1)}…`;
+}
+
+/*
+ * "{source.name}#{data.number}: {title}": each {path} is a dotted path
+ * into the observation payload; a missing value becomes "".
+ */
+export function fillTemplate(template, payload) {
+  return template.replace(/\{([\w.]+)\}/g, (_, path) => {
+    const value =
+      path.split(".").reduce((node, key) => node?.[key], payload);
+
+    return value === undefined || value === null ? "" : String(value);
+  });
 }

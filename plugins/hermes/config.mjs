@@ -80,6 +80,7 @@ function normalizeQueue(queue) {
     assignee: optionalString(queue.assignee, "queue.assignee"),
     priority: integer(queue.priority ?? 0, "queue.priority"),
     triage: queue.triage === true,
+    title: optionalString(queue.title, "queue.title"),
     skills: stringList(queue.skills, "queue.skills"),
     maxRuntimeSeconds:
       queue.maxRuntimeSeconds === undefined
@@ -129,6 +130,9 @@ function normalizeDispatch(dispatch) {
           ? null
           : optionalString(handoff.reactionType, "dispatch.handoff.reactionType") ?? "agent_reaction",
       minimumDecision: decision(handoff.minimumDecision, "dispatch.handoff.minimumDecision"),
+      // The agent picks the decision: its answer starts with a line
+      // "decision: <one of these>", which the core then applies.
+      decisions: decisionList(handoff.decisions, "dispatch.handoff.decisions"),
       maxReplyLength: positiveInteger(handoff.maxReplyLength ?? 8_000, "dispatch.handoff.maxReplyLength")
     }
   };
@@ -223,6 +227,8 @@ function normalizeRotate(rotate) {
  * prompt.system:    instructions added to the agent's system prompt
  *                   for every run (Hermes `instructions`: not stored
  *                   in the session), e.g. how its reply is delivered.
+ * prompt.title:     true puts the observation title above its message
+ *                   (an issue title above its body).
  * prompt.template:  function(output) -> string, for file configs.
  */
 function normalizePrompt(prompt) {
@@ -237,6 +243,7 @@ function normalizePrompt(prompt) {
 
   return {
     context: prompt.context !== false,
+    title: prompt.title === true,
     system: optionalString(prompt.system, "prompt.system"),
     instructions: optionalString(prompt.instructions, "prompt.instructions"),
     template: prompt.template ?? null
@@ -286,6 +293,20 @@ function normalizeUrl(value, name) {
   }
 
   return value.replace(/\/+$/, "");
+}
+
+function decisionList(value, name) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(
+      `${LABEL} config.${name} must be a non-empty list of decisions`
+    );
+  }
+
+  return value.map((entry, index) => decision(entry, `${name}[${index}]`));
 }
 
 function decision(value, name) {

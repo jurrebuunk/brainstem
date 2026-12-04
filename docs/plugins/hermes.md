@@ -65,7 +65,8 @@ queue.intakeTokenEnv
 queue.tenant        // default "brainstem"
 queue.assignee      // default: the intake's (the agent's own profile)
 queue.priority      // default 0
-queue.triage        // default false
+queue.triage        // default false: tasks start in ready and the agent picks them up; true: in triage, until you move them to ready
+queue.title         // optional card title template, e.g. "{source.name}#{data.number}: {title}" (dotted paths into the observation; default its title)
 queue.skills        // optional list
 queue.maxRuntimeSeconds
 
@@ -78,6 +79,7 @@ dispatch.handoff.reactionType  // default "agent_reaction": the type when the
                                // answer is exactly one emoji; false to always use type
 dispatch.handoff.minimumDecision
 dispatch.handoff.maxReplyLength  // default 8000
+dispatch.handoff.decisions  // optional, e.g. ["dispatch", "queue"]: the agent chooses the decision (see below)
 
 session.scope       // "input" (default), "source" or "global"
 session.rotate      // { at: "HH:MM", timeZone } (default 04:00 UTC), { everyMs }, or false
@@ -88,6 +90,7 @@ prompt.context      // default true: include facts.context (earlier messages)
 prompt.system       // instructions added to the agent's system prompt for every
                     // run (Hermes `instructions`, not stored in the session)
 prompt.instructions // optional text before every message
+prompt.title        // default false: true puts the observation title above its message (an issue's title above its body)
 prompt.template     // function(output) -> string (file configs only)
 ```
 
@@ -131,6 +134,7 @@ data.hermes = {
   attempt,        // 1, then 2 for a re-prompt, ...
   reply,
   reaction,       // the emoji for an agent_reaction, else null
+  decision,       // the decision the agent chose (handoff.decisions), else null
   request: { observationId, source, type, title, message, data, context }
 }
 ```
@@ -140,6 +144,29 @@ data.hermes = {
 - **Posting the reply:** the [Matrix messages destination](../matrix-destination.md) posts an `agent_reply` as a reply to the message it answers, which it finds in `data.hermes.request.data`. With `as: "reaction"` it puts an `agent_reaction` on that message as a reaction.
 - **Choosing:** the agent decides between a written reply and a reaction. Tell it so in `prompt.system`, for example: "Your answer is posted in a Matrix chat as a reply to the message. If a reaction fits better, answer with exactly one emoji and nothing else; it is shown as a reaction."
 - **Loops:** `runtime.handoff.maxDepth` caps re-prompt loops.
+
+### The agent chooses the decision
+
+With `dispatch.handoff.decisions`, the agent decides what happens next. Its answer starts with a line `decision: <decision>`, one of the listed ones. That line sets the handoff's `facts.minimum_decision` and is left out of the reply. Without a valid line, `minimumDecision` applies. Give the entry a profile with thresholds above 1, so the agent's choice is the decision.
+
+For example, a triage agent decides whether a coding agent starts on an issue now or the issue waits on the board:
+
+```js
+{
+  id: "bitch-issues", module: "@brainstem-dev/plugin-hermes", profile: "agent-reply",
+  sources: ["github"], types: ["issue"],
+  config: {
+    name: "bitch",
+    dispatch: { handoff: { enabled: true, type: "issue_triage", reactionType: false, minimumDecision: "queue", decisions: ["dispatch", "queue"] } },
+    prompt: { system: "... Your answer's first line is exactly `decision: dispatch` or `decision: queue` ..." }
+  }
+},
+{ id: "bob", module: "@brainstem-dev/plugin-hermes", decisions: ["queue", "dispatch"], sources: ["hermes"], types: ["issue_triage"], config: { name: "bob", ... } }
+```
+
+- **Handing on:** a destination for another agent gets the original request, then the first agent's answer as "Notes from <name>", in its own session. Only a reply that comes back to the agent that wrote it is a re-prompt.
+- **Card titles:** use paths into the request, for example `queue.title: "{data.hermes.request.source.name}#{data.hermes.request.data.number}: {data.hermes.request.title}"`.
+- **Telling someone:** a Matrix `message` destination with a `roomId` for the same type posts the agent's reply there.
 
 ## Access on Kubernetes
 

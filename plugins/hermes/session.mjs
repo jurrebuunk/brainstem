@@ -14,8 +14,12 @@ export function sessionScope(hermes, output) {
   const observation =
     payload.observation.payload;
 
-  // A reply sent back for another attempt stays in its session.
-  if (typeof observation.data?.hermes?.scope === "string") {
+  // A reply sent back for another attempt stays in its session
+  // (not another agent's answer handed on to this one).
+  if (
+    typeof observation.data?.hermes?.scope === "string" &&
+    observation.source?.name === hermes.name
+  ) {
     return observation.data.hermes.scope;
   }
 

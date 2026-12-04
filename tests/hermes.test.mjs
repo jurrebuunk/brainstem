@@ -7,6 +7,9 @@ import { createTestOutput, runDestination } from "@brainstem-dev/sdk/testing";
 import hermesPlugin from "../plugins/hermes/index.mjs";
 import { normalizeConfig } from "../plugins/hermes/config.mjs";
 import { claimSession, periodOf, recordSession, releaseSession } from "../plugins/hermes/session.mjs";
+import { promptFor, taskFor } from "../plugins/hermes/prompt.mjs";
+import { chosenDecision, replyObservation } from "../plugins/hermes/handoff.mjs";
+import { sessionScope } from "../plugins/hermes/session.mjs";
 
 const API = "http://hermes.test:8642";
 const INTAKE = "http://hermes.test:8650";
@@ -319,6 +322,101 @@ test("queue puts a task on the kanban board, once per delivery", async () => {
     assert.equal(runPosts(hermes.calls).length, 0, "no agent run");
     assert.ok(logs.some(entry => entry.message === "hermes kanban task created" && entry.fields.taskId === "t_1"));
   });
+});
+
+test("queue.title templates the card title, triage starts it in triage", async () => {
+  const hermes = fakeHermes();
+  const output = message("t", "please look", { decision: "queue" });
+
+  await withHermes(hermes, async () => {
+    await deliver(output, { config: { queue: { intakeUrl: INTAKE, intakeToken: "intake-token", triage: true, title: "{source.type}/{missing.path}: {title}" } } });
+
+    const post = hermes.calls.find(call => call.origin === INTAKE);
+    assert.equal(post.body.title, "matrix/: Message from Jurre in DM");
+    assert.equal(post.body.triage, true);
+  });
+});
+
+test("prompt.title puts the observation title above the message", () => {
+  const output = message("pt", "the body", { decision: "dispatch" });
+  const hermes = normalizeConfig({ url: API, token: "t", queue: { intakeUrl: INTAKE, intakeToken: "i" }, prompt: { title: true, context: false } });
+  const text = promptFor(hermes, output);
+  assert.ok(text.startsWith("Message from Jurre in DM\n\n"), text);
+  assert.doesNotMatch(promptFor(normalizeConfig({ url: API, token: "t", queue: { intakeUrl: INTAKE, intakeToken: "i" }, prompt: { context: false } }), output), /^Message from Jurre in DM/);
+});
+
+function issueOutput() {
+  return {
+    payload: {
+      input: { id: "gh-brainstem" },
+      observation: {
+        payload: {
+          id: "github:jurrebuunk/brainstem:issue:44",
+          source: { type: "github", name: "jurrebuunk/brainstem" },
+          type: "issue",
+          state: "open",
+          title: "Core crashes on startup",
+          message: "Both cores crashloop.",
+          data: { number: 44, url: "https://github.com/jurrebuunk/brainstem/issues/44" },
+          facts: {}
+        }
+      },
+      decision: { payload: { decision: "dispatch" } }
+    }
+  };
+}
+
+const triageConfig = {
+  url: API,
+  token: "t",
+  name: "bitch",
+  queue: { intakeUrl: INTAKE, intakeToken: "i" },
+  dispatch: { handoff: { enabled: true, type: "issue_triage", reactionType: false, minimumDecision: "queue", decisions: ["dispatch", "queue"] } }
+};
+
+test("handoff.decisions: the agent's decision line sets the decision and is left out of the reply", () => {
+  const hermes = normalizeConfig(triageConfig);
+
+  assert.deepEqual(chosenDecision(hermes, "decision: dispatch\nBob is on it."), { decision: "dispatch", text: "Bob is on it." });
+  assert.deepEqual(chosenDecision(hermes, "**Decision:** Queue\n\nWaits for you."), { decision: "queue", text: "Waits for you." });
+  assert.equal(chosenDecision(hermes, "decision: escalate\nhm").decision, null, "a decision outside the list");
+  assert.equal(chosenDecision(hermes, "No line at all").decision, null);
+  assert.equal(chosenDecision(normalizeConfig({ ...triageConfig, dispatch: {} }), "decision: dispatch\nx").text, "decision: dispatch\nx", "off without decisions");
+  assert.throws(() => normalizeConfig({ ...triageConfig, dispatch: { handoff: { decisions: ["soon"] } } }), /decisions\[0\] must be one of/);
+
+  const chosen = replyObservation(hermes, issueOutput(), { scope: "global", result: { runId: "r1", sessionId: "s1", output: "decision: dispatch\nBob is on it." } }).payload;
+  assert.equal(chosen.type, "issue_triage");
+  assert.equal(chosen.facts.minimum_decision, "dispatch");
+  assert.equal(chosen.data.hermes.reply, "Bob is on it.");
+  assert.equal(chosen.data.hermes.decision, "dispatch");
+
+  const fallback = replyObservation(hermes, issueOutput(), { scope: "global", result: { runId: "r2", output: "Not sure." } }).payload;
+  assert.equal(fallback.facts.minimum_decision, "queue", "without a line the floor applies");
+  assert.equal(fallback.data.hermes.decision, null);
+});
+
+test("another agent's handoff is forwarded with its notes, in this agent's own session", () => {
+  const triage = normalizeConfig(triageConfig);
+  const handoff = replyObservation(triage, issueOutput(), { scope: "global", result: { runId: "r1", output: "decision: queue\nNeeds Jurre's call on the API." } });
+  const output = { payload: { observation: handoff, decision: { payload: { decision: "queue" } } } };
+
+  const bob = normalizeConfig({
+    url: API,
+    token: "t",
+    name: "bob",
+    queue: { intakeUrl: INTAKE, intakeToken: "i", title: "{data.hermes.request.source.name}#{data.hermes.request.data.number}: {data.hermes.request.title}" },
+    session: { scope: "source" },
+    prompt: { title: true, instructions: "Fix this issue." }
+  });
+
+  const text = promptFor(bob, output);
+  assert.match(text, /^Fix this issue\.\n\nCore crashes on startup\n\nBoth cores crashloop\./);
+  assert.match(text, /issues\/44\)/);
+  assert.match(text, /Notes from bitch:\nNeeds Jurre's call on the API\.$/);
+  assert.doesNotMatch(text, /another attempt/);
+  assert.equal(taskFor(bob, output).title, "jurrebuunk/brainstem#44: Core crashes on startup");
+  assert.equal(sessionScope(bob, output), "source:hermes/bitch", "not bitch's session");
+  assert.equal(sessionScope(triage, output), "global", "the same agent keeps its session");
 });
 
 test("sessions rotate daily at the configured local time and after maxTurns", async () => {

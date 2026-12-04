@@ -924,6 +924,69 @@ test("github issues input emits only new or changed observations", async () => {
   }
 });
 
+test("github issues input with emit new emits each issue once", async () => {
+  const originalFetch = globalThis.fetch;
+  let issues = [githubIssue({ number: 7, title: "First", updatedAt: "2026-01-01T00:00:00Z" })];
+  let checkpoint;
+
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    statusText: "OK",
+    async json() {
+      return issues;
+    }
+  });
+
+  async function poll() {
+    const deferred = { value: undefined };
+    const titles = [];
+
+    for await (
+      const observation of githubPlugin.inputs.issues.poll({
+        config: { repo: "owner/repo", startFromNow: false, emit: "new", perPage: 10, maxPages: 1 },
+        signal: new AbortController().signal,
+        observation: createObservation,
+        checkpoint: {
+          async get() {
+            return checkpoint;
+          },
+          defer(value) {
+            deferred.value = value;
+          }
+        }
+      })
+    ) {
+      titles.push(observation.payload.title);
+    }
+
+    checkpoint = deferred.value;
+    return titles;
+  }
+
+  try {
+    assert.deepEqual(await poll(), ["First"]);
+
+    issues = [
+      githubIssue({ number: 7, title: "First, edited", updatedAt: "2026-01-01T01:00:00Z" }),
+      githubIssue({ number: 8, title: "Second", updatedAt: "2026-01-01T01:00:00Z" })
+    ];
+
+    assert.deepEqual(await poll(), ["Second"]);
+    assert.deepEqual(await poll(), []);
+  }
+  finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("github issues input rejects an unknown emit", () => {
+  assert.throws(
+    () => normalizeGithubConfig({ repo: "owner/repo", emit: "all" }),
+    /config.emit must be 'changes' or 'new'/
+  );
+});
+
 test("github issues input can start from current state without emitting old issues", async () => {
   const originalFetch = globalThis.fetch;
   let checkpoint;

@@ -16,7 +16,9 @@ export function shouldEmitIssueObservation({
   return {
     emit:
       !(firstRun && config.startFromNow) &&
-      previous?.fingerprint !== fingerprint,
+      (config.emit === "new"
+        ? previous === undefined
+        : previous?.fingerprint !== fingerprint),
 
     fingerprint
   };

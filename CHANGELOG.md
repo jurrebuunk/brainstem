@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.9.0 — 2026-12-04
+
+Agents can decide what happens next, and hand work on to each other. Issues reach the kanban board once each, with titles that say where they come from.
+
+- **GitHub issues input, `emit: "new"`** ([GitHub Issues](docs/plugins/github-issues.md)): each issue is emitted once, when it first appears. Later comments, label changes, closing or reopening don't emit it again, so they don't start the work a second time. The default, `"changes"`, works as before.
+- **Hermes destination, `queue.title`** ([Hermes](docs/plugins/hermes.md)): a template for the kanban card title, with dotted paths into the observation, such as `"{source.name}#{data.number}: {title}"`. Without it the card takes the observation title, as before.
+- **Hermes destination, `dispatch.handoff.decisions`** ([The agent chooses the decision](docs/plugins/hermes.md#the-agent-chooses-the-decision)): the agent's answer can start with `decision: dispatch` (or another listed decision), which the core applies to the handoff. For example, a triage agent decides whether a coding agent starts on an issue now or the issue is queued.
+- **Hermes destination, handing on:** a reply handed to another agent's destination is forwarded as the original request plus "Notes from <agent>", in that agent's own session. Before, it was treated as a re-prompt in the first agent's session.
+- **Hermes destination, `prompt.title`:** puts the observation title above its message in the prompt, so an agent sees an issue's title as well as its body.
+
 ## 2.8.0 — 2026-12-04
 
 Agents can answer in Matrix with a reaction instead of a message. The agent chooses, and the core routes its choice.
