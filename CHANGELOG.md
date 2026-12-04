@@ -6,6 +6,7 @@ Issues can go to an agent's kanban board once each, with titles that say where t
 
 - **GitHub issues input, `emit: "new"`** ([GitHub Issues](docs/plugins/github-issues.md)): each issue is emitted once, when it first appears. Later comments, label changes, closing or reopening don't emit it again, so they don't start the work a second time. The default, `"changes"`, works as before.
 - **Hermes destination, `queue.title`** ([Hermes](docs/plugins/hermes.md)): a template for the kanban card title, with dotted paths into the observation, such as `"{source.name}#{data.number}: {title}"`. Without it the card takes the observation title, as before.
+- **Hermes destination, `prompt.title`:** puts the observation title above its message in the prompt, so an agent sees an issue's title as well as its body.
 
 ## 2.8.0 — 2026-12-04
 

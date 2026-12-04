@@ -224,6 +224,8 @@ function normalizeRotate(rotate) {
  * prompt.system:    instructions added to the agent's system prompt
  *                   for every run (Hermes `instructions`: not stored
  *                   in the session), e.g. how its reply is delivered.
+ * prompt.title:     true puts the observation title above its message
+ *                   (an issue title above its body).
  * prompt.template:  function(output) -> string, for file configs.
  */
 function normalizePrompt(prompt) {
@@ -238,6 +240,7 @@ function normalizePrompt(prompt) {
 
   return {
     context: prompt.context !== false,
+    title: prompt.title === true,
     system: optionalString(prompt.system, "prompt.system"),
     instructions: optionalString(prompt.instructions, "prompt.instructions"),
     template: prompt.template ?? null

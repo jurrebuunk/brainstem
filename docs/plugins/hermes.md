@@ -89,6 +89,7 @@ prompt.context      // default true: include facts.context (earlier messages)
 prompt.system       // instructions added to the agent's system prompt for every
                     // run (Hermes `instructions`, not stored in the session)
 prompt.instructions // optional text before every message
+prompt.title        // default false: true puts the observation title above its message (an issue's title above its body)
 prompt.template     // function(output) -> string (file configs only)
 ```
 

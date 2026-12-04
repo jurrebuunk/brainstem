@@ -7,6 +7,7 @@ import { createTestOutput, runDestination } from "@brainstem-dev/sdk/testing";
 import hermesPlugin from "../plugins/hermes/index.mjs";
 import { normalizeConfig } from "../plugins/hermes/config.mjs";
 import { claimSession, periodOf, recordSession, releaseSession } from "../plugins/hermes/session.mjs";
+import { promptFor } from "../plugins/hermes/prompt.mjs";
 
 const API = "http://hermes.test:8642";
 const INTAKE = "http://hermes.test:8650";
@@ -332,6 +333,14 @@ test("queue.title templates the card title, triage starts it in triage", async (
     assert.equal(post.body.title, "matrix/: Message from Jurre in DM");
     assert.equal(post.body.triage, true);
   });
+});
+
+test("prompt.title puts the observation title above the message", () => {
+  const output = message("pt", "the body", { decision: "dispatch" });
+  const hermes = normalizeConfig({ url: API, token: "t", queue: { intakeUrl: INTAKE, intakeToken: "i" }, prompt: { title: true, context: false } });
+  const text = promptFor(hermes, output);
+  assert.ok(text.startsWith("Message from Jurre in DM\n\n"), text);
+  assert.doesNotMatch(promptFor(normalizeConfig({ url: API, token: "t", queue: { intakeUrl: INTAKE, intakeToken: "i" }, prompt: { context: false } }), output), /^Message from Jurre in DM/);
 });
 
 test("sessions rotate daily at the configured local time and after maxTurns", async () => {

@@ -36,6 +36,10 @@ export function promptFor(hermes, output) {
     );
   }
 
+  if (hermes.prompt.title && observation.title) {
+    lines.push(observation.title, "");
+  }
+
   lines.push(
     observation.message,
     "",
