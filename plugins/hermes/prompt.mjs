@@ -12,7 +12,7 @@ export function promptFor(hermes, output) {
   const decision =
     output.payload.decision.payload;
 
-  if (observation.type === hermes.dispatch.handoff.type && observation.data?.hermes) {
+  if (observation.source?.type === "hermes" && observation.data?.hermes?.request) {
     return repromptFor(observation);
   }
 

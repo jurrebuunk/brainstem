@@ -2,6 +2,8 @@ const LABEL = "Matrix message destination";
 
 const FORMATS = ["markdown", "text"];
 
+const AS = ["auto", "message", "reaction"];
+
 /*
  * The `message` destination: post a chat message.
  *
@@ -11,6 +13,10 @@ const FORMATS = ["markdown", "text"];
  *   reply    answer the originating message (default true)
  *   thread   stay in the originating thread (default true)
  *   format   "markdown" (default) or "text"
+   *   as       "message": always a chat message; "reaction": the text, one
+ *            emoji, as a reaction on the originating message; "auto"
+ *            (default): a reaction when the text is exactly one emoji
+ *            and there is a message to react to, else a message
  *   text     field to post: "auto" (default: an agent's reply, else the
  *            observation message) or a dotted path into the observation
  *            payload, e.g. "data.summary"
@@ -46,6 +52,15 @@ export function normalizeConfig(config) {
     );
   }
 
+  const as =
+    config.as ?? "auto";
+
+  if (!AS.includes(as)) {
+    throw new Error(
+      `${LABEL} config.as must be one of ${AS.join(", ")}`
+    );
+  }
+
   const text =
     config.text ?? "auto";
 
@@ -61,6 +76,7 @@ export function normalizeConfig(config) {
     roomId: config.roomId ?? null,
     reply: config.reply !== false,
     thread: config.thread !== false,
+    as,
     format,
     text,
     retry: normalizeRetry(config.retry ?? {})

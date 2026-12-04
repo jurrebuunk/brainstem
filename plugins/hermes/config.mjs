@@ -121,6 +121,13 @@ function normalizeDispatch(dispatch) {
     handoff: {
       enabled: handoff.enabled === true,
       type: optionalString(handoff.type, "dispatch.handoff.type") ?? "agent_reply",
+      // A reply that is exactly one emoji is handed back with this
+      // type instead, so the core can route it (e.g. to a Matrix
+      // reaction). false: always `type`.
+      reactionType:
+        handoff.reactionType === false || handoff.reactionType === null
+          ? null
+          : optionalString(handoff.reactionType, "dispatch.handoff.reactionType") ?? "agent_reaction",
       minimumDecision: decision(handoff.minimumDecision, "dispatch.handoff.minimumDecision"),
       maxReplyLength: positiveInteger(handoff.maxReplyLength ?? 8_000, "dispatch.handoff.maxReplyLength")
     }
@@ -213,6 +220,9 @@ function normalizeRotate(rotate) {
 /*
  * prompt.context:   include facts.context (earlier messages) in the
  *                   prompt (default true).
+ * prompt.system:    instructions added to the agent's system prompt
+ *                   for every run (Hermes `instructions`: not stored
+ *                   in the session), e.g. how its reply is delivered.
  * prompt.template:  function(output) -> string, for file configs.
  */
 function normalizePrompt(prompt) {
@@ -227,6 +237,7 @@ function normalizePrompt(prompt) {
 
   return {
     context: prompt.context !== false,
+    system: optionalString(prompt.system, "prompt.system"),
     instructions: optionalString(prompt.instructions, "prompt.instructions"),
     template: prompt.template ?? null
   };

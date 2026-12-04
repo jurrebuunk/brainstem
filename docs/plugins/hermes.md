@@ -74,6 +74,8 @@ dispatch.pollIntervalMs   // default 3000
 dispatch.onTimeout        // "stop" (default) or "keep"
 dispatch.handoff.enabled  // default false: send the reply back to the core
 dispatch.handoff.type     // default "agent_reply"
+dispatch.handoff.reactionType  // default "agent_reaction": the type when the
+                               // answer is exactly one emoji; false to always use type
 dispatch.handoff.minimumDecision
 dispatch.handoff.maxReplyLength  // default 8000
 
@@ -83,6 +85,8 @@ session.maxTurns    // optional: a new session after this many runs
 session.memoryKey   // default "brainstem:{scope}"; null to leave it out
 
 prompt.context      // default true: include facts.context (earlier messages)
+prompt.system       // instructions added to the agent's system prompt for every
+                    // run (Hermes `instructions`, not stored in the session)
 prompt.instructions // optional text before every message
 prompt.template     // function(output) -> string (file configs only)
 ```
@@ -117,7 +121,7 @@ With `dispatch.handoff.enabled`, the reply comes back to the core as an observat
 
 ```js
 source = { type: "hermes", name: "<name>" }
-type   = "agent_reply"
+type   = "agent_reply", or "agent_reaction" when the answer is exactly one emoji
 state  = "completed"
 title  = "Reply to: <request title>"
 message = the reply
@@ -126,13 +130,15 @@ data.hermes = {
   scope, runId, sessionId,
   attempt,        // 1, then 2 for a re-prompt, ...
   reply,
+  reaction,       // the emoji for an agent_reaction, else null
   request: { observationId, source, type, title, message, data, context }
 }
 ```
 
 - **Deciding:** give this destination entry a [decision profile](../configuration.md#decision-profiles); the replies it hands back are decided with it.
 - **Re-prompting:** a reply dispatched back to this destination becomes a re-prompt in the same session ("Brainstem reviewed your previous reply…").
-- **Posting the reply:** the [Matrix messages destination](../matrix-destination.md) posts it as a reply to the message it answers, which it finds in `data.hermes.request.data`.
+- **Posting the reply:** the [Matrix messages destination](../matrix-destination.md) posts an `agent_reply` as a reply to the message it answers, which it finds in `data.hermes.request.data`. With `as: "reaction"` it puts an `agent_reaction` on that message as a reaction.
+- **Choosing:** the agent decides between a written reply and a reaction. Tell it so in `prompt.system`, for example: "Your answer is posted in a Matrix chat as a reply to the message. If a reaction fits better, answer with exactly one emoji and nothing else; it is shown as a reaction."
 - **Loops:** `runtime.handoff.maxDepth` caps re-prompt loops.
 
 ## Access on Kubernetes

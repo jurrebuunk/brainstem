@@ -84,3 +84,43 @@ export function messageContent(matrix, text, origin) {
 
   return content;
 }
+
+const SEGMENTER =
+  new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/*
+ * The emoji, when the text is exactly one emoji (one grapheme:
+ * flags, skin tones, ZWJ sequences and keycaps included), else null.
+ */
+export function singleEmoji(text) {
+  const value =
+    String(text ?? "").trim();
+
+  if (!value || value.length > 64) {
+    return null;
+  }
+
+  const graphemes =
+    [...SEGMENTER.segment(value)];
+
+  if (graphemes.length !== 1) {
+    return null;
+  }
+
+  return /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u.test(value)
+    ? value
+    : null;
+}
+
+/*
+ * m.reaction content: an annotation on the message it answers.
+ */
+export function reactionContent(emoji, eventId) {
+  return {
+    "m.relates_to": {
+      rel_type: "m.annotation",
+      event_id: eventId,
+      key: emoji
+    }
+  };
+}
