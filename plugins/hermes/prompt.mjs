@@ -13,7 +13,9 @@ export function promptFor(hermes, output) {
     output.payload.decision.payload;
 
   if (observation.source?.type === "hermes" && observation.data?.hermes?.request) {
-    return repromptFor(observation);
+    return observation.source.name === hermes.name
+      ? repromptFor(observation)
+      : forwardedFor(hermes, observation);
   }
 
   const lines = [];
@@ -68,6 +70,37 @@ function repromptFor(observation) {
     "",
     "Improve or complete your answer."
   ].join("\n");
+}
+
+/*
+ * Another agent's answer handed on to this one (e.g. a triage agent
+ * passing an issue to a coding agent): the original request, then
+ * that agent's notes.
+ */
+function forwardedFor(hermes, observation) {
+  const { request, reply } =
+    observation.data.hermes;
+
+  const lines = [];
+
+  if (hermes.prompt.instructions) {
+    lines.push(hermes.prompt.instructions, "");
+  }
+
+  if (hermes.prompt.title && request?.title) {
+    lines.push(request.title, "");
+  }
+
+  lines.push(
+    request?.message ?? "(unknown)",
+    "",
+    `(via Brainstem: ${request?.source?.type ?? "?"}/${request?.source?.name ?? "?"}, ${request?.type ?? "?"}${request?.data?.url ? `, ${request.data.url}` : ""})`,
+    "",
+    `Notes from ${observation.source.name}:`,
+    reply ?? observation.message
+  );
+
+  return lines.join("\n");
 }
 
 /*

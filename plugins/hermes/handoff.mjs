@@ -20,6 +20,38 @@ export function singleEmoji(text) {
     : null;
 }
 
+const DECISION_LINE =
+  /^\s*\**decision\**\s*:\s*\**\s*([a-z]+)\s*\**\s*(?:\n|$)/i;
+
+/*
+ * dispatch.handoff.decisions: the answer's first line may be
+ * "decision: <one of them>". Returns that decision (null when the
+ * line is missing or names another one, so the minimumDecision floor
+ * applies) and the answer without the line.
+ */
+export function chosenDecision(hermes, output) {
+  const text =
+    String(output ?? "");
+
+  const allowed =
+    hermes.dispatch.handoff.decisions;
+
+  const match =
+    allowed ? DECISION_LINE.exec(text) : null;
+
+  if (!match) {
+    return { decision: null, text: text.trim() };
+  }
+
+  const decision =
+    match[1].toLowerCase();
+
+  return {
+    decision: allowed.includes(decision) ? decision : null,
+    text: text.slice(match[0].length).trim()
+  };
+}
+
 /*
  * The agent's reply as an observation for the core
  * (dispatch.handoff.enabled). Its type tells what the agent chose: a
@@ -55,8 +87,12 @@ export function replyObservation(hermes, output, { scope, result }) {
       context: request.facts?.context ?? []
     };
 
+  // The agent's own decision line, when it may choose one.
+  const chosen =
+    chosenDecision(hermes, result.output);
+
   const reply =
-    truncate(result.output, hermes.dispatch.handoff.maxReplyLength);
+    truncate(chosen.text, hermes.dispatch.handoff.maxReplyLength);
 
   // The agent chose to react: its whole answer is one emoji.
   const reaction =
@@ -64,8 +100,8 @@ export function replyObservation(hermes, output, { scope, result }) {
 
   const facts = {};
 
-  if (hermes.dispatch.handoff.minimumDecision) {
-    facts.minimum_decision = hermes.dispatch.handoff.minimumDecision;
+  if (chosen.decision ?? hermes.dispatch.handoff.minimumDecision) {
+    facts.minimum_decision = chosen.decision ?? hermes.dispatch.handoff.minimumDecision;
   }
 
   return {
@@ -91,6 +127,7 @@ export function replyObservation(hermes, output, { scope, result }) {
           attempt: (previous?.attempt ?? 0) + 1,
           reply,
           reaction,
+          decision: chosen.decision,
           request: original
         }
       }

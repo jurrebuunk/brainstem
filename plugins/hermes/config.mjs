@@ -130,6 +130,9 @@ function normalizeDispatch(dispatch) {
           ? null
           : optionalString(handoff.reactionType, "dispatch.handoff.reactionType") ?? "agent_reaction",
       minimumDecision: decision(handoff.minimumDecision, "dispatch.handoff.minimumDecision"),
+      // The agent picks the decision: its answer starts with a line
+      // "decision: <one of these>", which the core then applies.
+      decisions: decisionList(handoff.decisions, "dispatch.handoff.decisions"),
       maxReplyLength: positiveInteger(handoff.maxReplyLength ?? 8_000, "dispatch.handoff.maxReplyLength")
     }
   };
@@ -290,6 +293,20 @@ function normalizeUrl(value, name) {
   }
 
   return value.replace(/\/+$/, "");
+}
+
+function decisionList(value, name) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(
+      `${LABEL} config.${name} must be a non-empty list of decisions`
+    );
+  }
+
+  return value.map((entry, index) => decision(entry, `${name}[${index}]`));
 }
 
 function decision(value, name) {
