@@ -5,12 +5,30 @@
  */
 const EMIT = ["changes", "new"];
 
+/*
+ * repo   one repository, "owner/name"
+ * owner  a user or organization: every repository it owns, including
+ *        ones created later; archived repositories, repositories with
+ *        issues turned off and those in `exclude` are skipped
+ */
 export function normalizeConfig(config) {
   const repo = config.repo;
+  const owner = config.owner;
 
-  if (!repo) {
+  if (Boolean(repo) === Boolean(owner)) {
     throw new Error(
-      "GitHub issues input requires config.repo, e.g. 'owner/name'"
+      "GitHub issues input requires config.repo ('owner/name') or config.owner, not both"
+    );
+  }
+
+  const exclude = config.exclude ?? [];
+
+  if (
+    !Array.isArray(exclude) ||
+    exclude.some(name => typeof name !== "string")
+  ) {
+    throw new Error(
+      "GitHub issues input config.exclude must be a list of repository names"
     );
   }
 
@@ -29,7 +47,9 @@ export function normalizeConfig(config) {
   }
 
   return {
-    repo,
+    repo: repo ?? null,
+    owner: owner ?? null,
+    exclude: exclude.map(name => name.includes("/") ? name : `${owner}/${name}`),
     state: config.state ?? "all",
     perPage: Math.min(perPage, 100),
     maxPages,

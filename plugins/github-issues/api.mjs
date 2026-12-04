@@ -1,10 +1,11 @@
-export async function fetchIssues(config, signal) {
+export async function fetchIssues(config, signal, repo = config.repo) {
   const issues = [];
 
   for (let page = 1; page <= config.maxPages; page += 1) {
     const pageIssues =
       await fetchIssuePage(
         config,
+        repo,
         page,
         signal
       );
@@ -21,10 +22,94 @@ export async function fetchIssues(config, signal) {
   return issues;
 }
 
-async function fetchIssuePage(config, page, signal) {
+/*
+ * The "owner/name" of every repository config.owner owns that can
+ * have issues: not archived, issues turned on, not in config.exclude.
+ *
+ * An organization lists all its repositories the token can see. For
+ * a user, /users/{owner}/repos lists public ones only, so when the
+ * token belongs to that user its own listing (private ones too) is
+ * used instead.
+ */
+export async function fetchOwnerRepos(config, signal) {
+  const account =
+    await githubGet(
+      config,
+      new URL(`https://api.github.com/users/${config.owner}`),
+      signal,
+      config.owner
+    );
+
+  let repos;
+
+  if (account.type === "Organization") {
+    repos = await fetchRepoPages(config, `orgs/${config.owner}/repos`, { type: "all" }, signal);
+  }
+  else {
+    repos = [];
+
+    if (config.token) {
+      repos = (
+        await fetchRepoPages(config, "user/repos", { affiliation: "owner" }, signal)
+      ).filter(repo => sameLogin(repo.owner?.login, config.owner));
+    }
+
+    if (repos.length === 0) {
+      repos = await fetchRepoPages(config, `users/${config.owner}/repos`, { type: "owner" }, signal);
+    }
+  }
+
+  const exclude =
+    new Set(config.exclude.map(name => name.toLowerCase()));
+
+  return repos
+    .filter(repo =>
+      !repo.archived &&
+      !repo.disabled &&
+      repo.has_issues !== false &&
+      !exclude.has(repo.full_name.toLowerCase())
+    )
+    .map(repo => repo.full_name)
+    .sort();
+}
+
+async function fetchRepoPages(config, path, params, signal) {
+  const repos = [];
+
+  for (let page = 1; page <= config.maxPages; page += 1) {
+    const url =
+      new URL(`https://api.github.com/${path}`);
+
+    for (const [key, value] of Object.entries(params)) {
+      url.searchParams.set(key, value);
+    }
+
+    url.searchParams.set("per_page", "100");
+    url.searchParams.set("page", String(page));
+
+    const pageRepos =
+      await githubGet(config, url, signal, config.owner);
+
+    repos.push(
+      ...pageRepos
+    );
+
+    if (pageRepos.length < 100) {
+      break;
+    }
+  }
+
+  return repos;
+}
+
+function sameLogin(a, b) {
+  return typeof a === "string" && a.toLowerCase() === b.toLowerCase();
+}
+
+async function fetchIssuePage(config, repo, page, signal) {
   const url =
     new URL(
-      `https://api.github.com/repos/${config.repo}/issues`
+      `https://api.github.com/repos/${repo}/issues`
     );
 
   url.searchParams.set("state", config.state);
@@ -40,6 +125,10 @@ async function fetchIssuePage(config, page, signal) {
     );
   }
 
+  return await githubGet(config, url, signal, repo);
+}
+
+async function githubGet(config, url, signal, target) {
   const headers = {
     accept: "application/vnd.github+json",
     "user-agent": "brainstem"
@@ -58,19 +147,20 @@ async function fetchIssuePage(config, page, signal) {
 
   if (!response.ok) {
     throw new Error(
-      githubErrorMessage(config.repo, response)
+      githubErrorMessage(target, response, config.owner ? "owner" : "repo")
     );
   }
 
   return await response.json();
 }
 
-function githubErrorMessage(repo, response) {
+function githubErrorMessage(target, response, field) {
   let hint = "";
 
   if (response.status === 404) {
-    hint =
-      " Check that config.repo is a real 'owner/repo' repository. For private repositories, set GITHUB_TOKEN or config.tokenEnv.";
+    hint = field === "owner"
+      ? " Check that config.owner is a real GitHub user or organization and that the token can read the repository."
+      : " Check that config.repo is a real 'owner/repo' repository. For private repositories, set GITHUB_TOKEN or config.tokenEnv.";
   }
   else if (response.status === 401) {
     hint =
@@ -81,5 +171,5 @@ function githubErrorMessage(repo, response) {
       " Check token permissions or GitHub rate limits.";
   }
 
-  return `GitHub request failed for ${repo}: ${response.status} ${response.statusText}.${hint}`;
+  return `GitHub request failed for ${target}: ${response.status} ${response.statusText}.${hint}`;
 }
