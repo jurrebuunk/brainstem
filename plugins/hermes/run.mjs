@@ -98,6 +98,7 @@ async function startRun(ctx, hermes, { input, scope, key, record, runKey, now, s
         body: {
           input,
           ...(session?.sessionId ? { session_id: session.sessionId } : {}),
+          ...(hermes.prompt.system ? { instructions: hermes.prompt.system } : {}),
           ...(hermes.model ? { model: hermes.model } : {})
         },
         signal: ctx.signal,

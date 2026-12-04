@@ -9,20 +9,25 @@ import { markdownToHtml } from "../plugins/matrix/markdown.mjs";
 
 const DM = "!dm:test";
 
-function fakeHomeserver({ failThreads = false } = {}) {
+function fakeHomeserver({ failThreads = false, duplicateReaction = false } = {}) {
   const sent = [];
 
   async function fetch(url, options) {
-    const match = /\/rooms\/([^/]+)\/send\/m\.room\.message\/([^/]+)$/.exec(new URL(url).pathname);
+    const match = /\/rooms\/([^/]+)\/send\/([^/]+)\/([^/]+)$/.exec(new URL(url).pathname);
     const content = JSON.parse(options.body);
 
     if (failThreads && content["m.relates_to"]?.rel_type === "m.thread") {
       return { ok: false, status: 400, statusText: "Bad Request", headers: new Headers(), async text() { return '{"error":"Cannot start threads from an event with a relation"}'; } };
     }
 
+    if (duplicateReaction && match[2] === "m.reaction") {
+      return { ok: false, status: 400, statusText: "Bad Request", headers: new Headers(), async text() { return '{"errcode":"M_DUPLICATE_ANNOTATION","error":"Can\'t send same reaction twice"}'; } };
+    }
+
     sent.push({
       roomId: decodeURIComponent(match[1]),
-      txnId: decodeURIComponent(match[2]),
+      type: decodeURIComponent(match[2]),
+      txnId: decodeURIComponent(match[3]),
       auth: options.headers.authorization,
       content
     });
@@ -149,6 +154,7 @@ test("config validation", () => {
   assert.throws(() => normalizeConfig({ accessToken: "t" }), /requires config.homeserver/);
   assert.throws(() => normalizeConfig({ ...base, roomId: "#alias:test" }), /roomId must be a Matrix room id/);
   assert.throws(() => normalizeConfig({ ...base, format: "html" }), /format/);
+  assert.throws(() => normalizeConfig({ ...base, as: "sticker" }), /config.as/);
   assert.deepEqual(
     (({ roomId, reply, thread, format, text }) => ({ roomId, reply, thread, format, text }))(normalizeConfig(base)),
     { roomId: null, reply: true, thread: true, format: "markdown", text: "auto" }
@@ -171,4 +177,48 @@ test("a rate limit is retried after retry_after_ms with the same txnId", async (
   await deliver(agentReply("hi"), { retry: { attempts: 2, minDelayMs: 1, maxDelayMs: 10 } }, server);
 
   assert.deepEqual(attempts, ["delivery-1", "delivery-1"]);
+});
+
+test("as: reaction reacts to the message it answers", async () => {
+  const { sent: [reaction], logs } = await deliver(agentReply(" 👍 "), { as: "reaction" });
+
+  assert.equal(reaction.type, "m.reaction");
+  assert.equal(reaction.roomId, DM);
+  assert.equal(reaction.txnId, "delivery-1");
+  assert.deepEqual(reaction.content, {
+    "m.relates_to": { rel_type: "m.annotation", event_id: "$question", key: "👍" }
+  });
+  assert.ok(logs.some(entry => entry.message === "matrix reaction sent" && entry.fields.emoji === "👍"));
+
+  // Not one emoji, or nothing to react to: skipped, not posted.
+  for (const [output, config] of [[agentReply("thanks 👍"), {}], [createTestOutput({ observation: { id: "h", message: "🔥" } }), { roomId: "!ops:test" }]]) {
+    const { sent, logs: skipped } = await deliver(output, { as: "reaction", ...config });
+    assert.equal(sent.length, 0);
+    assert.ok(skipped.some(entry => entry.level === "warn" && /reaction skipped/.test(entry.message)));
+  }
+});
+
+test("as: message always posts; auto reacts only to a lone emoji", async () => {
+  const { sent: [message] } = await deliver(agentReply("👍"), { as: "message" });
+  assert.equal(message.type, "m.room.message");
+  assert.equal(message.content.body, "👍");
+
+  const { sent: [auto] } = await deliver(agentReply("👍"));
+  assert.equal(auto.type, "m.reaction");
+
+  for (const text of ["thanks 👍", "👍👍"]) {
+    const { sent: [posted] } = await deliver(agentReply(text));
+    assert.equal(posted.type, "m.room.message", text);
+  }
+
+  const alert = createTestOutput({ observation: { id: "h", message: "🔥" } });
+  const { sent: [posted] } = await deliver(alert, { roomId: "!ops:test" });
+  assert.equal(posted.type, "m.room.message", "nothing to react to");
+});
+
+test("a reaction that is already there counts as sent", async () => {
+  const { sent, logs } = await deliver(agentReply("👍"), { as: "reaction" }, fakeHomeserver({ duplicateReaction: true }));
+
+  assert.equal(sent.length, 0);
+  assert.ok(logs.some(entry => entry.message === "matrix reaction sent" && entry.fields.duplicate === true));
 });

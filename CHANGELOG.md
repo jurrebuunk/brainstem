@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.8.0 — 2026-12-04
+
+Agents can answer in Matrix with a reaction instead of a message. The agent chooses, and the core routes its choice.
+
+- **Hermes destination:**
+  - **Reaction type:** an answer of exactly one emoji is handed back as `agent_reaction` (`dispatch.handoff.reactionType`), any other answer as `agent_reply`. `data.hermes.reaction` holds the emoji.
+  - **`prompt.system`:** instructions added to the agent's system prompt for every run (Hermes `instructions`), for example how its answer is delivered.
+- **Matrix `message` destination, option `as`:**
+  - `"reaction"` reacts with the emoji to the message being answered (`m.reaction`). A reaction that is already there counts as sent.
+  - `"message"` always posts.
+  - `"auto"` (default) reacts only when the text is exactly one emoji and there is a message to react to.
+
 ## 2.7.0 — 2026-12-03
 
 **Breaking:** the Matrix destination `room` is removed, together with its alert notifications: repeat suppression, recovery messages, notification state and the 1.x state file import. Use `message`. To upgrade, change `destination: "room"` to `"message"`, and remove `notify`, `message`, `threading` and `template` from its config ([Matrix Messages](docs/matrix-destination.md#upgrading-from-the-room-destination)).

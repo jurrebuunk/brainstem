@@ -5,12 +5,13 @@ The Matrix destination `message` posts chat messages through the Matrix Client-S
 - **As a reply:** when the observation came from a Matrix message, the post answers that message (`m.in_reply_to`), in its thread if it had one. An agent's reply works the same way: the [Hermes destination](plugins/hermes.md) hands it back with the request it answered.
 - **Elsewhere:** everything else goes to the room in `config.roomId`.
 - **Formatting:** Markdown is rendered as HTML for Matrix clients, with the plain text as the fallback.
+- **Reactions:** with `as: "reaction"` it reacts with an emoji to the message it answers, instead of posting.
 
 The Matrix [input](matrix-input.md) ships in the same package, at `./input`.
 
 ## Config
 
-Replies from an agent, in the DM they answer:
+Replies from an agent in the DM they answer: written replies as messages, emoji answers as reactions. The agent chooses, the [Hermes destination](plugins/hermes.md) hands its answer back typed `agent_reply` or `agent_reaction`, and the core routes each type:
 
 ```js
 destinations: [
@@ -23,11 +24,27 @@ destinations: [
     types: ["agent_reply"],
     config: {
       homeserver: "https://matrix.buunk.org",
-      tokenEnv: "MATRIX_BITCH_TOKEN"
+      tokenEnv: "MATRIX_BITCH_TOKEN",
+      as: "message"
+    }
+  },
+  {
+    id: "dm-react",
+    module: "@brainstem-dev/plugin-matrix",
+    destination: "message",
+    decisions: ["dispatch"],
+    sources: ["hermes"],
+    types: ["agent_reaction"],
+    config: {
+      homeserver: "https://matrix.buunk.org",
+      tokenEnv: "MATRIX_BITCH_TOKEN",
+      as: "reaction"
     }
   }
 ]
 ```
+
+To turn reactions off, route `agent_reaction` to the message destination too, or nowhere.
 
 Alerts in a fixed room:
 
@@ -58,6 +75,11 @@ roomId       // room for observations without an originating Matrix message;
              // without it those deliveries are skipped (logged)
 reply        // default true: answer the originating message
 thread       // default true: stay in the originating thread
+as           // "message": always a chat message
+             // "reaction": react with the text (one emoji) to the message it
+             //   answers; skipped (logged) otherwise
+             // "auto" (default): a reaction when the text is exactly one emoji
+             //   and there is a message to react to, else a message
 format       // "markdown" (default) or "text"
 text         // what to post: "auto" (default: an agent's reply, data.hermes.reply,
              // else the observation message), or a dotted path into the
@@ -75,6 +97,10 @@ The destination looks for the Matrix message the observation started from, in th
 3. `data.request.data`: the same, for other agents.
 
 The first one with a room id wins. Without one, the message goes to `config.roomId`.
+
+## Reactions
+
+A reaction is an annotation (`m.reaction`) on the message being answered, posted with the destination's account. "Exactly one emoji" means one grapheme, so skin tones, flags, keycaps and family sequences count; "👍👍" and "thanks 👍" don't. If the account already has that reaction on the message, the delivery counts as done.
 
 ## Delivery
 

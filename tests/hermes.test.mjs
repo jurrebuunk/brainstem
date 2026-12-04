@@ -155,6 +155,19 @@ test("dispatch runs the message in the input's session and waits for the reply",
   });
 });
 
+test("prompt.system is sent as the run's instructions", async () => {
+  const hermes = fakeHermes();
+
+  await withHermes(hermes, async () => {
+    await deliver(message("a", "hi"), { config: { prompt: { system: "You are in a Matrix chat. One emoji = a reaction." } } });
+    await deliver(message("b", "hi"));
+
+    const [withSystem, without] = runPosts(hermes.calls);
+    assert.equal(withSystem.body.instructions, "You are in a Matrix chat. One emoji = a reaction.");
+    assert.equal(without.body.instructions, undefined);
+  });
+});
+
 test("the reply goes back to the core, and a re-prompt stays in the session", async () => {
   const hermes = fakeHermes();
   const state = new MemoryPluginStateStore();
@@ -183,6 +196,36 @@ test("the reply goes back to the core, and a re-prompt stays in the session", as
     assert.equal(second.payload.data.hermes.attempt, 2);
     assert.equal(second.payload.data.hermes.request.observationId, reply.payload.data.hermes.request.observationId);
   });
+});
+
+test("an answer of exactly one emoji is handed back as agent_reaction", async () => {
+  const hermes = fakeHermes();
+  const original = hermes.fetch;
+  hermes.fetch = async (url, options) => {
+    const response = await original(url, options);
+    if (/\/v1\/runs\/run_\d+$/.test(new URL(url).pathname)) {
+      const body = JSON.parse(await response.text());
+      if (body.status === "completed") body.output = body.run_id === "run_1" ? " 👍 " : "Sure, 👍 done";
+      return { ok: true, status: 200, async text() { return JSON.stringify(body); } };
+    }
+    return response;
+  };
+  const state = new MemoryPluginStateStore();
+  const handoff = { config: { dispatch: { handoff: { enabled: true } } } };
+
+  await withHermes(hermes, async () => {
+    const { emitted: [reaction] } = await deliver(message("a", "thanks!"), { state, ...handoff });
+    assert.equal(reaction.payload.type, "agent_reaction");
+    assert.equal(reaction.payload.data.hermes.reaction, "👍");
+    assert.match(reaction.payload.title, /^Reaction to: /);
+
+    const { emitted: [reply] } = await deliver(message("b", "do it"), { state, ...handoff });
+    assert.equal(reply.payload.type, "agent_reply");
+    assert.equal(reply.payload.data.hermes.reaction, null);
+
+  });
+
+  assert.equal(normalizeConfig(config({ dispatch: { handoff: { reactionType: false } } })).dispatch.handoff.reactionType, null);
 });
 
 test("a retried delivery resumes watching its run instead of starting another", async () => {

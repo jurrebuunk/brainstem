@@ -1,4 +1,7 @@
 /*
+ * Send one room event: an m.room.message, or another type such as
+ * m.reaction (eventType).
+ *
  * txnId makes the send idempotent: Matrix returns the original
  * event for a repeated (access token, txnId) pair. Pass the
  * delivery's idempotency key; without one a random id is used
@@ -11,7 +14,8 @@ export async function sendRoomMessage({
   content,
   retry,
   signal,
-  txnId
+  txnId,
+  eventType = "m.room.message"
 }) {
   txnId ??= randomTxnId();
 
@@ -24,7 +28,8 @@ export async function sendRoomMessage({
       token,
       content,
       signal,
-      txnId
+      txnId,
+      eventType
     })
   );
 }
@@ -41,10 +46,11 @@ async function sendOnce({
   token,
   content,
   signal,
-  txnId
+  txnId,
+  eventType = "m.room.message"
 }) {
   const url =
-    `${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${encodeURIComponent(txnId)}`;
+    `${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(eventType)}/${encodeURIComponent(txnId)}`;
 
   const response =
     await fetch(url, {
@@ -61,6 +67,19 @@ async function sendOnce({
     const body =
       await response.text()
         .catch(() => "");
+
+    // The same reaction from this account is already there (a later
+    // delivery of the same reply): nothing left to do.
+    if (
+      eventType === "m.reaction" &&
+      response.status === 400 &&
+      /M_DUPLICATE_ANNOTATION|same reaction twice/i.test(body)
+    ) {
+      return {
+        eventId: null,
+        duplicate: true
+      };
+    }
 
     if (
       response.status === 400 &&
@@ -81,7 +100,8 @@ async function sendOnce({
         token,
         content: fallbackContent,
         signal,
-        txnId: `${txnId}-unthreaded`
+        txnId: `${txnId}-unthreaded`,
+        eventType
       });
     }
 
