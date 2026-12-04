@@ -57,11 +57,13 @@ spec:
         # Requests in flight per core pod.
         concurrency: 4
     # Plugin secrets as env vars (tokenEnv in the pipeline config):
-    # MATRIX_BITCH_TOKEN for the dm-jurre Matrix input, HERMES_BITCH_TOKEN
-    # and HERMES_BITCH_KANBAN_TOKEN for the bitch destination.
+    # MATRIX_BITCH_TOKEN for the dm-jurre Matrix input, HERMES_<AGENT>_TOKEN
+    # and HERMES_<AGENT>_KANBAN_TOKEN for the bitch and bob destinations,
+    # GITHUB_ISSUES_TOKEN for the GitHub issues inputs.
     envFrom:
       - secretRef: { name: brainstem-matrix }
       - secretRef: { name: brainstem-hermes }
+      - secretRef: { name: brainstem-github }
     # Lets the pods call Hermes agents (with the namespace label in
     # namespace.yaml). Only the cores do; the chart labels every pod.
     podLabels:

@@ -12,6 +12,7 @@ resources:
   - laya.sops.yaml
   - matrix.sops.yaml
   - hermes.sops.yaml
+  - github.sops.yaml
   - networkpolicy.yaml
   - release.yaml
 components:
