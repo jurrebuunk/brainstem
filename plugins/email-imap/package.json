@@ -1,6 +1,6 @@
 {
   "name": "@brainstem-dev/plugin-email-imap",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": "Brainstem input plugin: Read new email over IMAP as observations.",
   "type": "module",
   "main": "index.mjs",
