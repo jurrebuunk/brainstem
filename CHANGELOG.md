@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.9.0 — 2026-12-04
+
+Issues can go to an agent's kanban board once each, with titles that say where they come from.
+
+- **GitHub issues input, `emit: "new"`** ([GitHub Issues](docs/plugins/github-issues.md)): each issue is emitted once, when it first appears. Later comments, label changes, closing or reopening don't emit it again, so they don't start the work a second time. The default, `"changes"`, works as before.
+- **Hermes destination, `queue.title`** ([Hermes](docs/plugins/hermes.md)): a template for the kanban card title, with dotted paths into the observation, such as `"{source.name}#{data.number}: {title}"`. Without it the card takes the observation title, as before.
+
 ## 2.8.0 — 2026-12-04
 
 Agents can answer in Matrix with a reaction instead of a message. The agent chooses, and the core routes its choice.
