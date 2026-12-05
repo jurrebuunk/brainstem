@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.11.1 — 2026-12-05
+
+- **`brainstem init`** no longer installs the GitHub plugin by default for now: 2.11.0 asked npm for `@brainstem-dev/plugin-github-issues@2.11.0`, which isn't published, so `init` failed. The GitHub plugin returns to the defaults once `@brainstem-dev/plugin-github` is on npm ([#48](https://github.com/jurrebuunk/brainstem/issues/48)). The Docker image and the chart are unchanged.
+
 ## 2.11.0 — 2026-12-05
 
 GitHub pull requests become observations, so an agent can review and merge them.
