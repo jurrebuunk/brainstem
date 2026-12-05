@@ -56,6 +56,9 @@ export const CORE_NODE_HEIGHT = 120;
 export const HEADER_HEIGHT = 36;
 export const ROW_HEIGHT = 36;
 export const BODY_PADDING = 4;
+// Connection points (.flow-port in styles.css) and the node border.
+export const PORT_SIZE = 10;
+export const NODE_BORDER = 1;
 const NODE_GAP = 24;
 const LABEL_SPACE = 28;
 const INPUT_X = 0;
@@ -221,6 +224,7 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
         height,
         draggable: false,
         selectable: false,
+        handles: pluginHandles(kind, group.members),
         data: {
           kind,
           plugin: group.plugin,
@@ -271,6 +275,7 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
       width: CORE_NODE_WIDTH,
       height: CORE_NODE_HEIGHT,
       draggable: false,
+      handles: coreHandles(),
       data: coreItem.data
     },
     ...destinationNodes
@@ -579,6 +584,56 @@ function groupByPlugin(entries, pluginOf, kind) {
   }
 
   return [...groups.values()];
+}
+
+/*
+ * Connection points, as React Flow node `handles`. With these React
+ * Flow places wires from the model instead of from handles it
+ * measured in the DOM. App.jsx hands it new node objects on every
+ * update (each clock tick and event), and React Flow forgets what
+ * it measured whenever a node object is replaced; if a re-measure
+ * is lost, every wire stays hidden while nodes and handles still
+ * render (#53). The geometry matches the <Handle>s in App.jsx and
+ * .flow-port in styles.css: x/y is the port's top-left corner in
+ * the node's box, the port is centred on the node's edge (inside
+ * its 1px border) and on its row.
+ */
+export function rowCenter(index) {
+  return HEADER_HEIGHT + BODY_PADDING + index * ROW_HEIGHT + ROW_HEIGHT / 2;
+}
+
+function port(id, type, position, centerX, centerY) {
+  return { id, type, position, x: centerX - PORT_SIZE / 2, y: centerY - PORT_SIZE / 2, width: PORT_SIZE, height: PORT_SIZE };
+}
+
+function pluginHandles(kind, members) {
+  const left = NODE_BORDER;
+  const right = PLUGIN_NODE_WIDTH - NODE_BORDER;
+
+  return members.flatMap((member, index) => {
+    const handle = safeHandleId(member.id);
+    const y = NODE_BORDER + rowCenter(index);
+
+    if (kind === "input") return [port(`out-${handle}`, "source", "right", right, y)];
+    // The redirect port is always there (hidden while idle), so the
+    // handle set never changes on a live update: React Flow applies
+    // new nodes before new edges, and a port that disappears with
+    // its wire would briefly leave that wire without a handle.
+    return [
+      port(`in-${handle}`, "target", "left", left, y),
+      port(`redirect-${handle}`, "source", "right", right, y)
+    ];
+  });
+}
+
+function coreHandles() {
+  const middleY = CORE_NODE_HEIGHT / 2;
+
+  return [
+    port("in", "target", "left", NODE_BORDER, middleY),
+    port("out", "source", "right", CORE_NODE_WIDTH - NODE_BORDER, middleY),
+    port("redirect", "target", "bottom", CORE_NODE_WIDTH / 2, CORE_NODE_HEIGHT - NODE_BORDER)
+  ];
 }
 
 export function pluginNodeHeight(rows) {

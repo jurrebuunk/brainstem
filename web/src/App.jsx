@@ -17,7 +17,7 @@ import {
   useEdgesState,
   useNodesState
 } from "@xyflow/react";
-import { BODY_PADDING, HEADER_HEIGHT, ROW_HEIGHT, buildFlowModel } from "./flow/model.js";
+import { buildFlowModel, rowCenter } from "./flow/model.js";
 import NodeInspector from "./components/NodeInspector.jsx";
 
 const nodeTypes = {
@@ -912,8 +912,6 @@ function highlightSelection(edges, selectedId) {
   });
 }
 
-const rowCenter = index => HEADER_HEIGHT + BODY_PADDING + index * ROW_HEIGHT + ROW_HEIGHT / 2;
-
 /*
  * One plugin: a coloured header with the plugin name, then a row per
  * configured input or destination. Each row is selectable and has
@@ -971,16 +969,16 @@ function PluginNode({ data }) {
             className={`flow-port port-destination status-${row.status}${row.wireActive ? " is-active" : ""}`}
             style={{ top: rowCenter(index) }}
           />
-          {row.redirects && (
-            <Handle
-              id={`redirect-${row.handle}`}
-              type="source"
-              position={Position.Right}
-              isConnectable={false}
-              className={`flow-port port-redirect${row.handingOff ? " is-active" : ""}`}
-              style={{ top: rowCenter(index) }}
-            />
-          )}
+          {/* Always there, hidden while idle: a handle that comes and
+              goes races its wire in React Flow (see model.js). */}
+          <Handle
+            id={`redirect-${row.handle}`}
+            type="source"
+            position={Position.Right}
+            isConnectable={false}
+            className={`flow-port port-redirect${row.redirects ? " is-redirecting" : ""}${row.handingOff ? " is-active" : ""}`}
+            style={{ top: rowCenter(index) }}
+          />
         </React.Fragment>
       ))}
     </div>
