@@ -741,6 +741,8 @@ pre,
 .react-flow__handle.flow-port.port-destination.status-dead { background: var(--bs-dead); }
 .react-flow__handle.flow-port.port-core,
 .react-flow__handle.flow-port.port-redirect { background: var(--bs-core); }
+/* Redirect ports exist on every destination row; shown while it redirects. */
+.react-flow__handle.flow-port.port-redirect:not(.is-redirecting) { visibility: hidden; }
 
 .flow-column-label {
   color: var(--bs-column-label);
