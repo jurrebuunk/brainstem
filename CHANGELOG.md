@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.11.0 — 2026-12-05
+
+GitHub pull requests become observations, so an agent can review and merge them.
+
+- **GitHub plugin, `@brainstem-dev/plugin-github`** ([GitHub](docs/plugins/github.md)): the GitHub issues plugin under a new name, with a second input. `@brainstem-dev/plugin-github-issues` still works as the same plugin; change `module` when convenient, nothing else changes.
+  - **Input `pull_requests`** ([Pull requests](docs/plugins/github.md#pull-requests)): new and changed pull requests, of one repository or every repository of an owner. Type `pull_request`, state `open`, `closed` or `merged`, with the head and base branches. Drafts are skipped until they are marked ready (`drafts: true` includes them).
+  - **`minimumDecision`:** a decision floor for every observation of the input, for both `issues` and `pull_requests`, e.g. `"dispatch"` to hand every new pull request to an agent.
+  - **npm:** the Docker image and the chart include it. On npm, `@brainstem-dev/plugin-github` follows once its first version is published by hand, and `@brainstem-dev/plugin-github-issues` stays at 2.10.0 until then.
+
 ## 2.10.0 — 2026-12-05
 
 - **GitHub issues input, `owner`** ([GitHub Issues](docs/plugins/github-issues.md#all-of-an-owners-repositories)): one input polls every repository of a user or organization, so a new repository is picked up without a config change. `exclude` skips repositories. Archived repositories, and ones with issues turned off, are skipped. A repository that appears later brings only issues opened since the last poll, and one that fails doesn't stop the others. `repo` works as before.
