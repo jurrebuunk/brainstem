@@ -1240,16 +1240,17 @@ export class BrainstemRuntime {
     if (failure && rethrow) throw failure;
   }
 
+  /*
+   * Log only: the attempt that failed already sent its own
+   * `brainstem.input.poll.failed` (with its pollId and `dead`).
+   */
   #pollFailed(loaded, error) {
-    const info = {
+    this.logger.error?.("input poll failed", {
       id: loaded.checkpointKey,
       plugin: loaded.plugin.name,
       input: loaded.inputName,
       error
-    };
-
-    this.logger.error?.("input poll failed", info);
-    this.#emitTelemetry("brainstem.input.poll.failed", info);
+    });
   }
 
   async #loadEntry(entry, index) {
@@ -1516,6 +1517,13 @@ export class BrainstemRuntime {
     return normalizeRetry(retry);
   }
 
+  /*
+   * Every attempt is its own poll with its own pollId, and every
+   * attempt that sent `brainstem.input.poll.started` ends with
+   * exactly one of `.completed`, `.failed` (`dead` when out of
+   * attempts, otherwise `retryInMs`) or `.cancelled` (aborted:
+   * shutdown or a lost lease).
+   */
   async #pollInputWithRetry(args) {
     let attempt = 0;
     let delayMs = args.retry.minDelayMs;
@@ -1523,15 +1531,40 @@ export class BrainstemRuntime {
     while (true) {
       attempt += 1;
 
+      // Unique across cores and restarts.
+      const pollId = `${args.checkpointKey}:${Date.now()}:${randomUUID().slice(0, 8)}`;
+      const attemptInfo = {
+        id: args.checkpointKey,
+        plugin: args.plugin.name,
+        input: args.inputName,
+        pollId,
+        attempt,
+        attempts: args.retry.attempts
+      };
+
       try {
-        await this.#pollInput(args);
+        await this.#pollInput({ ...args, pollId, attempt });
         return;
       }
       catch (error) {
-        if (
-          attempt >= args.retry.attempts ||
-          args.signal.aborted
-        ) {
+        if (args.signal.aborted) {
+          this.#emitTelemetry("brainstem.input.poll.cancelled", {
+            ...attemptInfo,
+            reason: errorMessage(args.signal.reason ?? error)
+          });
+          throw error;
+        }
+
+        const dead = attempt >= args.retry.attempts;
+
+        this.#emitTelemetry("brainstem.input.poll.failed", {
+          ...attemptInfo,
+          dead,
+          ...(dead ? {} : { retryInMs: delayMs }),
+          error
+        });
+
+        if (dead) {
           throw error;
         }
 
@@ -1603,6 +1636,8 @@ export class BrainstemRuntime {
     input,
     signal,
     checkpointKey,
+    pollId,
+    attempt = 1,
     lease = null
   }, span) {
     const checkpoint =
@@ -1640,23 +1675,22 @@ export class BrainstemRuntime {
           : null
       });
 
-    // Unique across cores and restarts.
-    const pollId = `${checkpointKey}:${Date.now()}:${randomUUID().slice(0, 8)}`;
-
     this.logger.info?.(
       "input poll started",
       {
         id: checkpointKey,
         plugin: plugin.name,
         input: inputName,
-        pollId
+        pollId,
+        attempt
       }
     );
     this.#emitTelemetry("brainstem.input.poll.started", {
       id: checkpointKey,
       plugin: plugin.name,
       input: inputName,
-      pollId
+      pollId,
+      attempt
     });
 
     const observations =
@@ -1714,6 +1748,16 @@ export class BrainstemRuntime {
     }
 
     if (signal.aborted) {
+      // Nothing committed: the next poll starts from the stored
+      // checkpoint. Ends this attempt for telemetry consumers.
+      this.#emitTelemetry("brainstem.input.poll.cancelled", {
+        id: checkpointKey,
+        plugin: plugin.name,
+        input: inputName,
+        pollId,
+        attempt,
+        reason: errorMessage(signal.reason ?? "aborted")
+      });
       return;
     }
 
@@ -1776,6 +1820,7 @@ export class BrainstemRuntime {
       plugin: plugin.name,
       input: inputName,
       pollId,
+      attempt,
       observations: jobs.length,
       emissions: jobs.map(job => ({
         observationId: job.payload.observation.payload.id,
@@ -2658,6 +2703,11 @@ export function normalizeInputConfig(inputs = {}) {
     concurrency: Math.max(1, Math.floor(Number(inputs.concurrency ?? defaults.concurrency))),
     checkIntervalMs: Math.max(10, Number(inputs.checkIntervalMs ?? defaults.checkIntervalMs))
   };
+}
+
+function errorMessage(value) {
+  if (value instanceof Error) return value.message;
+  return String(value ?? "aborted");
 }
 
 function inputDeclaration(loaded) {

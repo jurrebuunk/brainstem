@@ -288,3 +288,40 @@ test("hops without send telemetry (older runtimes) pulse once instead of claimin
   assert.ok(later.edges.every(edge => !edge.animated), "pulses expire by event time");
   assert.equal(wire(later, REDIRECT), undefined);
 });
+
+test("input work: every poll attempt closes on its own terminal event (#51)", () => {
+  const started = (pollId, attempt, s) => ev("brainstem.input.poll.started", { id: "app-log", pollId, attempt }, s);
+  const failed = (pollId, attempt, s, dead = false) =>
+    ev("brainstem.input.poll.failed", { id: "app-log", pollId, attempt, dead, error: "down" }, s);
+
+  // Failure, then a successful retry.
+  const retried = [started("p1", 1, 10), failed("p1", 1, 11)];
+  assert.equal(item(model(retried, 11), "input:app-log").status, "idle", "the failed attempt is closed");
+  retried.push(started("p2", 2, 12));
+  assert.equal(item(model(retried, 12), "input:app-log").status, "polling", "the retry polls");
+  retried.push(...poll("p2", [], 13).slice(1));
+  assert.equal(item(model(retried, 14), "input:app-log").status, "idle");
+
+  // Cancelled (stopping the core, or a lost lease).
+  const cancelled = [started("p3", 1, 10), ev("brainstem.input.poll.cancelled", { id: "app-log", pollId: "p3", attempt: 1 }, 11)];
+  assert.equal(item(model(cancelled, 12), "input:app-log").status, "idle");
+});
+
+test("input work: telemetry from runtimes before per-attempt poll events still settles (#51)", () => {
+  // Old runtimes: a new pollId per retry, no terminal event for the
+  // failed ones, one pollId-less .failed after the last retry.
+  const legacy = [
+    ev("brainstem.input.poll.started", { id: "app-log", pollId: "p1" }, 10),
+    ev("brainstem.input.poll.started", { id: "app-log", pollId: "p2" }, 11),
+    ev("brainstem.input.poll.started", { id: "app-log", pollId: "p3" }, 12)
+  ];
+  assert.equal(item(model(legacy, 12), "input:app-log").status, "polling");
+  legacy.push(ev("brainstem.input.poll.failed", { id: "app-log", error: "down" }, 13));
+  assert.equal(item(model(legacy, 14), "input:app-log").status, "idle", "nothing left polling");
+
+  const retriedOk = [
+    ev("brainstem.input.poll.started", { id: "app-log", pollId: "p1" }, 10),
+    ...poll("p2", [], 11)
+  ];
+  assert.equal(item(model(retriedOk, 12), "input:app-log").status, "idle", "the abandoned attempt is closed by the retry");
+});

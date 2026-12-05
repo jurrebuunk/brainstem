@@ -22,7 +22,9 @@ import { eventCoreId, eventOrigin, eventTimestamp } from "../../../src/telemetry
  * its delivery, and its wire is quiet for that hour.
  *
  * Work is what a node is doing, from worker lifecycle events only:
- *   input  polling   input.poll.started   -> .completed / .failed
+ *   input  polling   input.poll.started   -> .completed / .failed / .cancelled
+ *          (one work item per attempt, keyed by pollId; a retry is a
+ *          new attempt with a new pollId and the failed one is closed)
  *   core   deciding  core.received        -> core.decision / core.failed
  *   dest   running   destination.running  -> .completed / .failed
  *
@@ -104,13 +106,24 @@ function applyEvent(state, event, resolve) {
   switch (kind) {
     // ---- input node -------------------------------------------------
     case "brainstem.input.poll.started":
+      // One core polls an input one attempt at a time: a new start
+      // ends whatever earlier attempt is still open there (its
+      // terminal event was lost or predates per-attempt telemetry).
+      closePolls(state, `input:${p.id}`, coreId, at);
       if (p.pollId) openWork(state, `poll:${p.pollId}`, 1, `input:${p.id}`, at, coreId);
       else pulse(state.nodePulses, `input:${p.id}`, at);
+      return;
+
+    case "brainstem.input.poll.cancelled":
+      if (p.pollId) closeWork(state, `poll:${p.pollId}`, 1);
       return;
 
     case "brainstem.input.poll.completed":
     case "brainstem.input.poll.failed":
       if (p.pollId) closeWork(state, `poll:${p.pollId}`, 1);
+      // Runtimes before per-attempt poll telemetry sent .failed
+      // without a pollId, once, after the last retry.
+      else if (kind.endsWith("failed")) closePolls(state, `input:${p.id}`, coreId, at);
       pulse(state.nodePulses, `input:${p.id}`, at);
       // Sent: the poll's envelopes are queued for a core.
       for (const emission of kind.endsWith("completed") ? emissionsOf(p) : []) {
@@ -304,6 +317,19 @@ function closeWork(state, envelope, attempt) {
     if (key <= attempt) attempts.delete(key);
   }
   if (attempts.size === 0) state.work.delete(envelope);
+}
+
+// Closes the open poll attempts on an input node from one core.
+function closePolls(state, node, coreId, at) {
+  for (const [envelope, attempts] of [...state.work]) {
+    if (!envelope.startsWith("poll:")) continue;
+    for (const [attempt, work] of attempts) {
+      if (work.node !== node) continue;
+      if (coreId && work.coreId && work.coreId !== coreId) continue;
+      if (Date.parse(work.at) > Date.parse(at)) continue;
+      closeWork(state, envelope, attempt);
+    }
+  }
 }
 
 function pulse(pulses, id, at) {

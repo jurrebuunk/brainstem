@@ -612,3 +612,143 @@ dialectTest("telemetry pairs every transfer's send with its receipt on all three
   const view = activityView(state, { now: Date.now() + 60_000 });
   assert.ok([...view.edges.values()].every(edge => !edge.active));
 });
+
+/*
+ * Input that throws on its first `failures` polls (counted in
+ * <dir>/polls), then emits one observation per poll.
+ */
+function flakyInputSource(dir, failures) {
+  return `
+import { readFile, writeFile } from "node:fs/promises";
+
+const counter = ${JSON.stringify(join(dir, "polls"))};
+
+export default {
+  apiVersion: "brainstem.input/v1",
+  name: "flaky-input",
+  inputs: {
+    default: {
+      mode: "poll",
+      async *poll(ctx) {
+        const polls = Number(await readFile(counter, "utf8").catch(() => "0")) + 1;
+        await writeFile(counter, String(polls));
+        if (polls <= ${failures}) throw new Error(\`source down (poll \${polls})\`);
+
+        yield ctx.observation({
+          id: \`flaky:\${polls}\`,
+          source: { type: "test", name: "flaky" },
+          type: "item",
+          state: "new",
+          title: "Item",
+          message: "Item"
+        });
+      }
+    }
+  }
+};
+`;
+}
+
+/*
+ * Review on #51: a failed attempt and its retry are separate polls.
+ * Every poll.started is closed by a terminal event with the same
+ * pollId, so replaying the telemetry never leaves the input
+ * "polling".
+ */
+async function flakyRun(handle, { failures, attempts }) {
+  const dir = await tempDir("pipeline-poll-retry");
+  const inputPath = await writePlugin(dir, "input.mjs", flakyInputSource(dir, failures));
+  const destinationPath = await writePlugin(dir, "destination.mjs", recordingDestinationSource(join(dir, "out.log")));
+  const events = [];
+
+  const runtime = new BrainstemRuntime({
+    brainstem: fakeBrainstem(),
+    config: databaseConfig({
+      coreId: "core-a",
+      retry: { attempts, minDelayMs: 0, maxDelayMs: 0, factor: 1 }
+    }),
+    logger: silentLogger,
+    database: handle,
+    plugins: [{ id: "flaky", module: inputPath }],
+    destinations: [{ id: "receiver", module: destinationPath, decisions: ["queue"] }]
+  });
+  runtime.telemetry = { send: event => events.push(event) };
+
+  const outcome = await runtime.runOnce().then(() => null, error => error);
+  return { events, outcome };
+}
+
+function assertPollsPaired(events, { attempts }) {
+  const polls = events.filter(event => event.kind.startsWith("brainstem.input.poll."));
+  const started = polls.filter(event => event.kind === "brainstem.input.poll.started");
+  const terminal = polls.filter(event => event.kind !== "brainstem.input.poll.started");
+
+  assert.equal(started.length, attempts, "one poll.started per attempt");
+  assert.equal(new Set(started.map(event => event.payload.pollId)).size, attempts, "every attempt has its own pollId");
+  assert.deepEqual(started.map(event => event.payload.attempt), Array.from({ length: attempts }, (_, i) => i + 1));
+
+  for (const start of started) {
+    const ends = terminal.filter(event => event.payload.pollId === start.payload.pollId);
+    assert.equal(ends.length, 1, `attempt ${start.payload.attempt} ends exactly once`);
+    assert.equal(ends[0].payload.attempt, start.payload.attempt);
+  }
+  assert.ok(terminal.every(event => event.payload.pollId), "no terminal poll event without a pollId");
+  return { started, terminal };
+}
+
+function assertNoPhantomPolling(events) {
+  const { emptyFlowActivity, reduceFlowActivity } = flowModule;
+  const later = Date.now() + 60_000;
+  const topology = {
+    cores: [{ id: "core-a", status: "running" }],
+    consistent: true,
+    inputs: [{ id: "flaky", plugin: "flaky-input", input: "default" }],
+    destinations: [{ id: "receiver", plugin: "recording-destination", destination: "default" }]
+  };
+
+  // Whole window, as the Flow view rebuilds it.
+  const model = flowModelModule.buildFlowModel({ topology, events, now: later });
+  assert.equal(model.items.get("input:flaky").data.status, "idle", "the input is not left polling");
+
+  // Replayed event by event (live stream) and replayed again on
+  // top (reconnect): still nothing open.
+  const poll = event => event.kind.startsWith("brainstem.input.poll.");
+  const resolve = { input: event => event.payload.id ?? null, destination: () => null };
+  let state = emptyFlowActivity();
+  for (const event of events.filter(poll)) state = reduceFlowActivity([event], { resolve, state });
+  state = reduceFlowActivity(events.filter(poll), { resolve, state });
+  const openPolls = [...state.work.keys()].filter(key => key.startsWith("poll:"));
+  assert.deepEqual(openPolls, [], "no poll left open after replay");
+}
+
+let flowModule;
+let flowModelModule;
+test.before(async () => {
+  flowModule = await import("../web/src/flow/transfers.js");
+  flowModelModule = await import("../web/src/flow/model.js");
+});
+
+dialectTest("a failed poll attempt and its successful retry each end with their own pollId (Flow view, #51)", async ({ handle }) => {
+  const { events, outcome } = await flakyRun(handle, { failures: 1, attempts: 3 });
+  assert.equal(outcome, null, "the retry succeeds");
+
+  const { terminal } = assertPollsPaired(events, { attempts: 2 });
+  assert.deepEqual(terminal.map(event => event.kind), ["brainstem.input.poll.failed", "brainstem.input.poll.completed"]);
+  assert.equal(terminal[0].payload.dead, false);
+  assert.equal(terminal[0].payload.retryInMs, 0);
+  assert.equal(terminal[1].payload.observations, 1);
+
+  assertNoPhantomPolling(events);
+});
+
+dialectTest("exhausted poll retries end every attempt, the last one dead (Flow view, #51)", async ({ handle }) => {
+  const { events, outcome } = await flakyRun(handle, { failures: 10, attempts: 3 });
+  assert.match(String(outcome?.message ?? ""), /source down/);
+
+  const { terminal } = assertPollsPaired(events, { attempts: 3 });
+  assert.ok(terminal.every(event => event.kind === "brainstem.input.poll.failed"));
+  assert.deepEqual(terminal.map(event => event.payload.dead), [false, false, true]);
+  assert.equal(events.filter(event => event.kind === "brainstem.input.poll.failed").length, 3, "no extra pollId-less failure after the last retry");
+
+  assertNoPhantomPolling(events);
+});
