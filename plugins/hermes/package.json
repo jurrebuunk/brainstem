@@ -1,6 +1,6 @@
 {
   "name": "@brainstem-dev/plugin-hermes",
-  "version": "2.11.1",
+  "version": "2.12.0",
   "private": true,
   "description": "Brainstem destination plugin: queue work on a Hermes agent's kanban board, or run it in the agent's session and watch it until done.",
   "type": "module",
