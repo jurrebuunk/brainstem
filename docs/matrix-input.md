@@ -57,6 +57,8 @@ senders.allow      // emit only messages from these users
 senders.deny       // never emit messages from these users (wins over allow)
 ignoreOwnMessages  // default: true; skip the account's own messages
 msgtypes           // default: ["m.text", "m.emote"]
+reactions          // default: false; true emits emoji reactions to the
+                   // account's own messages (see Reactions)
 
 context.messages   // default: 0; earlier messages to send along with each message
 context.mode       // "decision" (default) or "output"
@@ -141,6 +143,7 @@ state       = "new"
 timestamp   = the message's server timestamp
 title       = "Message from <sender name> in <room name>"
 message     = "<sender name>: <body>"   // after the context in decision mode
+            // a reply: <sender name> (replying to <their name>: "<their text>"): <body>
 
 data = {
   roomId, roomName, direct,
@@ -148,6 +151,8 @@ data = {
   msgtype, body, sentAt,
   threadId,   // thread root when the message is in a thread
   inReplyTo,  // event id it replies to
+  replyTo,    // the message it replies to, when it can be read:
+              // { eventId, sender, senderName, body, sentAt }
   url         // matrix.to link to the message
 }
 
@@ -158,6 +163,30 @@ facts = {
 ```
 
 The input skips edits and redacted messages. It strips quoted reply fallbacks from bodies, writes emotes as `* text` and tags other msgtypes, for example `[m.image] cat.png`.
+
+A reply names the message it answers in its `message`, so an agent answers that message and not the last one in the room. The text quoted there is one line, cut at 300 characters; `data.replyTo` has it whole, up to `maxBodyLength`. The input looks it up in the messages already read, else fetches it. When it can't be read, the reply is a plain message.
+
+### Reactions
+
+With `reactions: true`, an emoji reaction to one of the account's own messages is an observation too, for example a 👍 on the agent's question. Reactions to other people's messages are not emitted. The sender filters, `ignoreOwnMessages` and `minimumDecision` apply as to messages, with the emoji as the body.
+
+```js
+id      = "matrix:<roomId>:reaction:<eventId>"
+type    = "message"      // so the routes for messages take it
+title   = "Reaction from <sender name> in <room name>"
+message = "<sender name> reacted 👍 to <their name>: \"<their text>\""
+
+data = {
+  // as for a message, except:
+  eventId,    // the message reacted to, so an answer goes there
+  msgtype,    // "m.reaction"
+  body,       // the emoji
+  inReplyTo,  // the message reacted to
+  replyTo,    // that message: { eventId, sender, senderName, body, sentAt }
+  reaction,   // { key: "👍", eventId: <the reaction's own event> }
+  url         // matrix.to link to the message reacted to
+}
+```
 
 ## Checkpoints
 

@@ -76,7 +76,14 @@ export function normalizeInputConfig(config) {
     );
   }
 
-  
+  if (
+    config.reactions !== undefined &&
+    typeof config.reactions !== "boolean"
+  ) {
+    throw new Error(
+      "Matrix input config.reactions must be true or false"
+    );
+  }
 
   return {
     homeserver,
@@ -86,6 +93,7 @@ export function normalizeInputConfig(config) {
     senders: normalizeSenders(config.senders ?? {}),
     ignoreOwnMessages: config.ignoreOwnMessages ?? true,
     msgtypes,
+    reactions: config.reactions ?? false,
     context: normalizeContext(config.context ?? {}),
     startFromNow: config.startFromNow ?? true,
     maxMessages,

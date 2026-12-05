@@ -24,9 +24,9 @@ import {
 export const DEFAULT_PLUGINS = [
   "http-health",
   "tls-certificate",
-  // Becomes "github" once @brainstem-dev/plugin-github is on npm
-  // (docs/release.md, "A new package").
-  "github-issues",
+  // "github" joins once @brainstem-dev/plugin-github is on npm
+  // (docs/release.md, "A new package"; issue #48). Until then
+  // `brainstem plugins add github` works from a checkout or the image.
   "log-file",
   "static-observations",
   "http-json",
