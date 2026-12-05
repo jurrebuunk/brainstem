@@ -249,8 +249,13 @@ async function pollRoom(ctx, get, matrix, userId, room, cursor) {
       continue;
     }
 
+    const relation =
+      event.content["m.relates_to"] ?? {};
+
+    // In a thread, a reply fallback (is_falling_back) only points
+    // at the thread's latest message; it isn't an answer to it.
     const replyId =
-      event.content["m.relates_to"]?.["m.in_reply_to"]?.event_id;
+      relation.is_falling_back ? null : relation["m.in_reply_to"]?.event_id;
 
     const replyTo = typeof replyId === "string"
       ? await relatedEvent(get, room.roomId, events, replyId)

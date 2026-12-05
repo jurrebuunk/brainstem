@@ -4,7 +4,7 @@
 
 An agent chatting over Matrix knows which message you answer.
 
-- **Matrix input, replies** ([Matrix Input](docs/matrix-input.md#emitted-observations)): a reply names the message it answers, as `<sender> (replying to <them>: "<their text>"): <body>`, and `data.replyTo` has that message. Before, only its event id was kept, so an agent took the answer as one to the newest message.
+- **Matrix input, replies** ([Matrix Input](docs/matrix-input.md#emitted-observations)): a reply names the message it answers (not a thread's reply fallback), as `<sender> (replying to <them>: "<their text>"): <body>`, and `data.replyTo` has that message. Before, only its event id was kept, so an agent took the answer as one to the newest message.
 - **Matrix input, `reactions`** ([Reactions](docs/matrix-input.md#reactions)): with `reactions: true`, an emoji reaction to one of the account's own messages is an observation (`<sender> reacted 👍 to <them>: "<their text>"`, type `message`), so a 👍 can answer the agent's question. Off by default.
 
 ## 2.11.1 — 2026-12-05

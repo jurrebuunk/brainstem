@@ -348,6 +348,9 @@ test("a reply carries the message it answers, read from the page or fetched", as
     }),
     message("lost", "@alice:test", "what?", {
       "m.relates_to": { "m.in_reply_to": { event_id: "$missing" } }
+    }),
+    message("thread", "@alice:test", "in the thread", {
+      "m.relates_to": { rel_type: "m.thread", event_id: "$q", is_falling_back: true, "m.in_reply_to": { event_id: "$later" } }
     })
   );
 
@@ -362,6 +365,8 @@ test("a reply carries the message it answers, read from the page or fetched", as
   assert.ok(server.calls.includes(`/rooms/${OPS}/event/$old`));
   assert.equal(payloads[2].message, "Alice: what?");
   assert.equal(payloads[2].data.replyTo, undefined);
+  assert.equal(payloads[3].message, "Alice: in the thread");
+  assert.equal(payloads[3].data.threadId, "$q");
 });
 
 test("reactions: off by default; with reactions: true, those to its own messages are observed", async () => {
