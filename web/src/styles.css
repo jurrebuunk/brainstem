@@ -683,6 +683,11 @@ pre,
 .status-dot.status-degraded { background: var(--bs-retrying); }
 .status-dot.status-dead,
 .status-dot.status-offline { background: var(--bs-dead); }
+/* Open work too old, or on a core no longer seen: status unknown. */
+.status-dot.status-stale {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--bs-status-idle);
+}
 
 .core-node {
   width: 220px;
@@ -775,6 +780,13 @@ pre,
 
 .react-flow__edge.edge-active:not(.edge-dead) .react-flow__edge-path {
   stroke-dasharray: 8 6;
+}
+
+/* Sent long ago and never received: still and faint, not moving. */
+.react-flow__edge.edge-stale:not(.edge-active):not(.edge-dead) .react-flow__edge-path {
+  stroke-dasharray: 2 6;
+  opacity: .55;
+  animation: none;
 }
 
 .react-flow__edge-redirect .react-flow__edge-path.redirect-edge-path {

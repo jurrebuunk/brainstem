@@ -1677,11 +1677,15 @@ export class BrainstemRuntime {
         observation
       );
 
+      // Stable across decide retries, unique per emission.
+      const emissionId = randomUUID();
+
       this.#emitTelemetry("brainstem.input.observation", {
         id: checkpointKey,
         plugin: plugin.name,
         input: inputName,
         pollId,
+        emissionId,
         observation
       });
 
@@ -1692,8 +1696,7 @@ export class BrainstemRuntime {
           this.queueConfig.decide.retry.attempts,
         payload: {
           observation,
-          // Stable across decide retries, unique per emission.
-          emissionId: randomUUID(),
+          emissionId,
           pollId,
           ...(span.traceparent ? { trace: span.traceparent } : {}),
           origin: { kind: "input", id: checkpointKey },
@@ -1766,12 +1769,18 @@ export class BrainstemRuntime {
         observations: jobs.length
       }
     );
+    // Sent: the envelopes are queued for the core now (the Flow
+    // view's input wire carries them until a core receives them).
     this.#emitTelemetry("brainstem.input.poll.completed", {
       id: checkpointKey,
       plugin: plugin.name,
       input: inputName,
       pollId,
-      observations: jobs.length
+      observations: jobs.length,
+      emissions: jobs.map(job => ({
+        observationId: job.payload.observation.payload.id,
+        emissionId: job.payload.emissionId
+      }))
     });
   }
 
@@ -2000,6 +2009,17 @@ export class BrainstemRuntime {
       profile = null
     } = job.payload;
 
+    // Received: a core took the envelope off the decide queue.
+    this.#emitTelemetry("brainstem.core.received", {
+      observationId: observation?.payload?.id ?? null,
+      emissionId: emissionId ?? null,
+      inputId: input.id ?? null,
+      origin,
+      pollId,
+      jobId: job.id,
+      attempt: job.attempts
+    });
+
     const decision =
       await this.brainstem.process(
         observation,
@@ -2048,6 +2068,8 @@ export class BrainstemRuntime {
       inputName: input.name ?? null,
       origin,
       pollId,
+      emissionId: emissionId ?? null,
+      attempt: job.attempts,
       decision: decisionPayload.decision,
       route: decisionPayload.route,
       reason: decisionPayload.reason,
@@ -2143,6 +2165,19 @@ export class BrainstemRuntime {
         { executor }
       );
     });
+
+    // Sent: one delivery per destination is queued now.
+    if (deliveries.length > 0) {
+      this.#emitTelemetry("brainstem.core.routed", {
+        observationId: observationPayload.id,
+        emissionId: emissionId ?? null,
+        origin,
+        deliveries: deliveries.map(({ item, key }) => ({
+          destinationId: item.id,
+          deliveryKey: key
+        }))
+      });
+    }
   }
 
   #decideFailed(job, error, { dead, retryInMs }) {
@@ -2153,6 +2188,8 @@ export class BrainstemRuntime {
       observationId,
       inputId: job.payload.input?.id ?? null,
       pollId: job.payload.pollId ?? null,
+      emissionId: job.payload.emissionId ?? null,
+      origin: job.payload.origin ?? legacyOrigin(job.payload),
       jobId: job.id,
       attempt: job.attempts,
       attempts: job.maxAttempts,
@@ -2226,6 +2263,11 @@ export class BrainstemRuntime {
       );
       span.setAttribute("brainstem.delivery.outcome", "skipped");
       this.metrics.deliveries.inc({ destination: item.id, plugin: item.plugin.name, outcome: "skipped" });
+      // Settles the transfer: nothing will run for this delivery.
+      this.#emitTelemetry(
+        "brainstem.destination.skipped",
+        destinationInfo
+      );
       return;
     }
 
@@ -2278,7 +2320,10 @@ export class BrainstemRuntime {
             );
           }
 
-          emitted.push(structuredClone(assertObservation(observation)));
+          emitted.push({
+            observation: structuredClone(assertObservation(observation)),
+            emissionId: randomUUID()
+          });
         }
       });
 
@@ -2298,13 +2343,13 @@ export class BrainstemRuntime {
 
       if (emitted.length > 0) {
         await this.transport.enqueue(
-          emitted.map(observation => ({
+          emitted.map(({ observation, emissionId }) => ({
             queue: "decide",
             queueKey: `observation:${observation.payload.id}`,
             maxAttempts: this.queueConfig.decide.retry.attempts,
             payload: {
               observation,
-              emissionId: randomUUID(),
+              emissionId,
               pollId: null,
               ...(span.traceparent ? { trace: span.traceparent } : {}),
               // Not from an input: `input` stays empty and the
@@ -2334,7 +2379,11 @@ export class BrainstemRuntime {
         destinationId: destinationInfo.destinationId,
         observationId: destinationInfo.observationId,
         deliveryKey: destinationInfo.deliveryKey,
-        observations: emitted.map(observation => observation.payload.id),
+        observations: emitted.map(({ observation }) => observation.payload.id),
+        emissions: emitted.map(({ observation, emissionId }) => ({
+          observationId: observation.payload.id,
+          emissionId
+        })),
         depth: depth + 1
       };
 

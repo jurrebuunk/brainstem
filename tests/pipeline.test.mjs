@@ -554,3 +554,61 @@ dialectTest("telemetry carries the core id, destination ids and observation orig
   assert.ok(destinationEvents.length >= 3);
   assert.ok(destinationEvents.every(event => ["agent", "big"].includes(event.payload.destinationId)));
 });
+
+dialectTest("telemetry pairs every transfer's send with its receipt on all three hops (Flow view, #40)", async ({ handle }) => {
+  const { emptyFlowActivity, reduceFlowActivity, activityView } = await import("../web/src/flow/transfers.js");
+  const dir = await tempDir("pipeline-transfers");
+  const inputPath = await writePlugin(dir, "input.mjs", countingInputSource());
+  const agentPath = await writePlugin(dir, "agent.mjs", handoffDestinationSource(dir, "agent", { emitAs: "report" }));
+  const bigPath = await writePlugin(dir, "big.mjs", handoffDestinationSource(dir, "big"));
+  const events = [];
+
+  const runtime = new BrainstemRuntime({
+    brainstem: fakeBrainstem(),
+    config: databaseConfig({ coreId: "core-a" }),
+    logger: silentLogger,
+    database: handle,
+    plugins: [{ id: "counter", module: inputPath }],
+    destinations: [
+      { id: "agent", module: agentPath, decisions: ["queue"] },
+      { id: "big", module: bigPath, decisions: ["queue"] }
+    ]
+  });
+  runtime.telemetry = { send: event => events.push(event) };
+
+  await runtime.runOnce();
+
+  const of = kind => events.filter(event => event.kind === kind);
+  const [completed] = of("brainstem.input.poll.completed");
+  assert.equal(completed.payload.emissions.length, 1, "the poll names the envelopes it queued");
+
+  const observation = of("brainstem.input.observation")[0];
+  assert.equal(observation.payload.emissionId, completed.payload.emissions[0].emissionId);
+
+  const receipts = of("brainstem.core.received");
+  assert.equal(receipts.length, 2, "the input envelope and the handoff");
+  assert.ok(receipts.some(event => event.payload.emissionId === completed.payload.emissions[0].emissionId));
+
+  const [emitted] = of("brainstem.destination.emitted");
+  assert.equal(emitted.payload.emissions.length, 1);
+  assert.ok(receipts.some(event =>
+    event.payload.emissionId === emitted.payload.emissions[0].emissionId &&
+    event.payload.origin.kind === "destination"
+  ), "the handoff is received under the id it was sent with");
+
+  const routedKeys = of("brainstem.core.routed").flatMap(event => event.payload.deliveries.map(delivery => delivery.deliveryKey));
+  const runningKeys = of("brainstem.destination.running").map(event => event.payload.deliveryKey);
+  assert.ok(routedKeys.length >= 3);
+  assert.deepEqual([...routedKeys].sort(), [...runningKeys].sort(), "every routed delivery is received by its destination");
+
+  // Fold the real telemetry: nothing is left in flight or running.
+  const resolve = {
+    input: event => event.payload.origin?.kind === "input" ? event.payload.origin.id : (event.kind.startsWith("brainstem.input.") ? event.payload.id : null),
+    destination: event => event.payload.destinationId ?? null
+  };
+  const state = reduceFlowActivity(events, { resolve, state: emptyFlowActivity() });
+  assert.equal(state.transfers.size, 0, "no transfer left pending");
+  assert.equal(state.work.size, 0, "no node left working");
+  const view = activityView(state, { now: Date.now() + 60_000 });
+  assert.ok([...view.edges.values()].every(edge => !edge.active));
+});

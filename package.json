@@ -20,7 +20,7 @@
     "web": "npm --prefix web run dev",
     "web:build": "npm --prefix web run build",
     "plugin:test": "node run-plugin-test.mjs",
-    "check": "node --check brainstem.mjs && node --check brainstem-api.mjs && find src packages plugins web/src/flow -name '*.mjs' -o -name 'model.js' | xargs -n1 node --check",
+    "check": "node --check brainstem.mjs && node --check brainstem-api.mjs && find src packages plugins web/src/flow -name '*.mjs' -o -name 'model.js' -o -name 'transfers.js' | xargs -n1 node --check",
     "test": "node --test tests/*.test.mjs",
     "test:acceptance": "node --test tests/acceptance/*.test.mjs",
     "test:chaos": "node --test --test-concurrency=1 tests/chaos/*.test.mjs",

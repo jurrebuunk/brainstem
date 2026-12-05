@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { HANDOFF_VISIBLE_MS, buildFlowModel } from "../web/src/flow/model.js";
+import { PULSE_MS, buildFlowModel } from "../web/src/flow/model.js";
 
 const NOW = Date.parse("2026-11-02T12:00:30.000Z");
 const at = seconds => new Date(Date.parse("2026-11-02T12:00:00.000Z") + seconds * 1000).toISOString();
@@ -102,9 +102,11 @@ test("the core pool node summarises the registered cores", () => {
   assert.equal(node(drift, "core").data.footnote, "cores loaded different configs");
 });
 
-test("a destination that hands off gets a redirect wire to the core, animated while it happens", () => {
-  // The report was decided at 21 s; 4 s later the handoff is live.
-  const live = buildFlowModel({ topology, events: handoffRun, now: Date.parse(at(25)) });
+test("a destination that hands off gets a redirect wire to the core while the handoff is in flight", () => {
+  // handoffRun is older telemetry (no emission ids): the handoff is
+  // an instant, so the redirect wire pulses once at the re-decision
+  // (21 s) instead of staying for a fixed window.
+  const live = buildFlowModel({ topology, events: handoffRun, now: Date.parse(at(22)) });
 
   assert.ok(!live.items.has("input:destination:log-triage"), "no fake input");
 
@@ -129,9 +131,10 @@ test("a destination that hands off gets a redirect wire to the core, animated wh
   assert.deepEqual([row.id, row.redirects, row.handingOff], ["destination:log-triage", true, true]);
   assert.equal(node(live, "core").data.active, true, "the core lights up as for any decision");
 
-  // Once HANDOFF_VISIBLE_MS has passed the wire stays, at rest, with the count.
-  const later = buildFlowModel({ topology, events: handoffRun, now: Date.parse(at(21)) + HANDOFF_VISIBLE_MS + 1 });
-  assert.equal(edge(later, "edge-redirect-log-triage").animated, false);
+  // Once the pulse is over the redirect line goes; the count stays in the inspector.
+  const later = buildFlowModel({ topology, events: handoffRun, now: Date.parse(at(21)) + PULSE_MS + 1 });
+  assert.equal(edge(later, "edge-redirect-log-triage"), undefined);
+  assert.ok(!later.nodes.some(candidate => candidate.type === "laneNode"));
   assert.equal(node(later, "destination:log-triage").data.handingOff, false);
   assert.ok(node(later, "destination:log-triage").data.meta.some(item => item.label === "handoffs" && item.value === 1));
   assert.equal(node(later, "destination:ops-room").data.status, "retrying");
@@ -183,7 +186,7 @@ test("without a topology the flow falls back to snapshot and events", () => {
       { plugin: "@brainstem/http-json", destination: "default" }
     ]
   }, 1);
-  const model = buildFlowModel({ topology: null, events: [snapshot, ...handoffRun], now: Date.parse(at(25)) });
+  const model = buildFlowModel({ topology: null, events: [snapshot, ...handoffRun], now: Date.parse(at(22)) });
 
   assert.equal(model.structure, "events");
   assert.equal(node(model, "core").data.label, "Brainstem Core");
