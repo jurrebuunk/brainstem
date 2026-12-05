@@ -1,23 +1,5 @@
 # @brainstem-dev/plugin-github-issues
 
-Turn new and updated GitHub issues into observations.
+**Deprecated:** use [`@brainstem-dev/plugin-github`](https://www.npmjs.com/package/@brainstem-dev/plugin-github), which has the `issues` input and also `pull_requests`.
 
-A [Brainstem](https://github.com/jurrebuunk/brainstem) input plugin.
-
-## Install
-
-```sh
-brainstem plugins add @brainstem-dev/plugin-github-issues
-```
-
-## Use
-
-```js
-inputs: [{
-  id: "my-github-issues",
-  module: "@brainstem-dev/plugin-github-issues",
-  config: { /* see the documentation */ }
-}]
-```
-
-Configuration and examples: [docs/plugins/github-issues.md](https://github.com/jurrebuunk/brainstem/blob/main/docs/plugins/github-issues.md).
+This package is the same plugin under its old name, so configs with `module: "@brainstem-dev/plugin-github-issues"` keep working. Change `module` to `"@brainstem-dev/plugin-github"`; nothing else changes, checkpoints included.

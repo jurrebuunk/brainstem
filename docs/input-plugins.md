@@ -258,7 +258,7 @@ Or per input:
 ```js
 inputs: [
   {
-    module: "@brainstem-dev/plugin-github-issues",
+    module: "@brainstem-dev/plugin-github",
     input: "issues",
     retry: {
       attempts: 5,

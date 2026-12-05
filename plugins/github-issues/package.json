@@ -1,7 +1,8 @@
 {
   "name": "@brainstem-dev/plugin-github-issues",
-  "version": "2.10.0",
-  "description": "Brainstem input plugin: Turn new and updated GitHub issues into observations.",
+  "version": "2.11.0",
+  "private": true,
+  "description": "Deprecated: use @brainstem-dev/plugin-github. Same plugin under its old name.",
   "type": "module",
   "main": "index.mjs",
   "exports": {
@@ -9,11 +10,7 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "api.mjs",
-    "config.mjs",
     "index.mjs",
-    "observation.mjs",
-    "state.mjs",
     "README.md"
   ],
   "keywords": [
@@ -24,6 +21,9 @@
   "brainstem": {
     "kind": "input",
     "api": 2
+  },
+  "dependencies": {
+    "@brainstem-dev/plugin-github": "2.11.0"
   },
   "peerDependencies": {
     "@brainstem-dev/sdk": "^2.1.0"
@@ -37,7 +37,7 @@
     "url": "git+https://github.com/jurrebuunk/brainstem.git",
     "directory": "plugins/github-issues"
   },
-  "homepage": "https://github.com/jurrebuunk/brainstem/blob/main/docs/plugins/github-issues.md",
+  "homepage": "https://github.com/jurrebuunk/brainstem/blob/main/docs/plugins/github.md",
   "bugs": {
     "url": "https://github.com/jurrebuunk/brainstem/issues"
   },

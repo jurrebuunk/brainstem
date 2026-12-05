@@ -24,6 +24,8 @@ import {
 export const DEFAULT_PLUGINS = [
   "http-health",
   "tls-certificate",
+  // Becomes "github" once @brainstem-dev/plugin-github is on npm
+  // (docs/release.md, "A new package").
   "github-issues",
   "log-file",
   "static-observations",

@@ -29,7 +29,8 @@ export const PLUGIN_SCOPE = "@brainstem-dev";
 export const BUILTIN_PLUGINS = [
   "agentos-runner",
   "email-imap",
-  "github-issues",
+  "github",
+  "github-issues", // old name of github
   "hermes",
   "http-health",
   "http-json",

@@ -49,7 +49,7 @@ export default {
     },
     {
       id: "github-issues",
-      module: "@brainstem-dev/plugin-github-issues",
+      module: "@brainstem-dev/plugin-github",
       input: "issues",
       config: {
         repo: "owner/repo",
