@@ -69,9 +69,13 @@ Runtime lifecycle:
 Inputs:
 
 - `brainstem.input.loaded`
-- `brainstem.input.poll.started`
+- `brainstem.input.poll.started`: one per poll attempt, with its own `pollId` and `attempt` (a retry is a new attempt with a new `pollId`).
 - `brainstem.input.observation`
 - `brainstem.input.poll.completed`: with `emissions` (`observationId`, `emissionId`), the envelopes the poll queued for a core. `brainstem.input.observation` carries the same `emissionId`.
+- `brainstem.input.poll.failed`: sent for every failed attempt, with its `pollId`, `attempt`, `attempts` and `dead` (no attempts left), plus `retryInMs` while it will be retried.
+- `brainstem.input.poll.cancelled`: the attempt was aborted (the core stopping, or a lost lease); nothing was committed.
+
+Every `poll.started` ends with exactly one of `.completed`, `.failed` or `.cancelled` carrying the same `pollId`. Older runtimes sent one `.failed` without a `pollId` after the last retry and nothing for the earlier attempts.
 
 Core:
 
