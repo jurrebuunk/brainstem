@@ -1,6 +1,6 @@
 import { defineInputPlugin } from "@brainstem-dev/sdk";
 
-import { fetchIssues } from "./api.mjs";
+import { fetchIssues, fetchOwnerRepos } from "./api.mjs";
 import { normalizeConfig } from "./config.mjs";
 import { toObservation } from "./observation.mjs";
 import {
@@ -24,16 +24,42 @@ export default defineInputPlugin({
         const checkpoint =
           await ctx.checkpoint?.get() ?? {};
 
-        const issues =
-          await fetchIssues(
-            config,
-            ctx.signal
-          );
+        const repos = config.owner
+          ? await fetchOwnerRepos(config, ctx.signal)
+          : [config.repo];
+
+        const issues = [];
+        const polled = [];
+
+        for (const repo of repos) {
+          try {
+            for (const issue of await fetchIssues(config, ctx.signal, repo)) {
+              issues.push({ repo, issue });
+            }
+
+            polled.push(repo);
+          }
+          catch (error) {
+            // One repository failing doesn't stop an owner's others;
+            // its issues keep their checkpoint entries until it answers.
+            if (!config.owner || ctx.signal?.aborted) {
+              throw error;
+            }
+
+            ctx.logger?.warn?.(
+              "github issues repository skipped",
+              {
+                repo,
+                error: error.message
+              }
+            );
+          }
+        }
 
         const observations = [];
         let emitted = 0;
 
-        for (const issue of issues) {
+        for (const { repo, issue } of issues) {
           if (issue.pull_request) {
             continue;
           }
@@ -41,7 +67,7 @@ export default defineInputPlugin({
           const observation =
             toObservation(
               ctx,
-              config.repo,
+              repo,
               issue
             );
 
@@ -65,7 +91,9 @@ export default defineInputPlugin({
         ctx.logger?.debug?.(
           "github issues poll result",
           {
-            repo: config.repo,
+            repo: config.repo ?? undefined,
+            owner: config.owner ?? undefined,
+            repos: repos.length,
             fetched: issues.length,
             observations: observations.length,
             emitted
@@ -74,8 +102,10 @@ export default defineInputPlugin({
 
         ctx.checkpoint?.defer(
           nextIssueCheckpoint({
+            config,
             checkpoint,
-            observations
+            observations,
+            repos: config.owner ? polled : undefined
           })
         );
       }

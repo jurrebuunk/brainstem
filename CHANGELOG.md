@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.10.0 — 2026-12-05
+
+- **GitHub issues input, `owner`** ([GitHub Issues](docs/plugins/github-issues.md#all-of-an-owners-repositories)): one input polls every repository of a user or organization, so a new repository is picked up without a config change. `exclude` skips repositories. Archived repositories, and ones with issues turned off, are skipped. A repository that appears later brings only issues opened since the last poll, and one that fails doesn't stop the others. `repo` works as before.
+
 ## 2.9.0 — 2026-12-04
 
 Agents can decide what happens next, and hand work on to each other. Issues reach the kanban board once each, with titles that say where they come from.

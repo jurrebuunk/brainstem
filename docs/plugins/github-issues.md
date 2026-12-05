@@ -28,10 +28,24 @@ inputs: [
 ]
 ```
 
+To watch every repository of a user or organization, including ones created later, use `owner` instead of `repo`:
+
+```js
+config: {
+  owner: "my-name",
+  exclude: ["scratch"],
+  tokenEnv: "GITHUB_TOKEN",
+  state: "open",
+  emit: "new"
+}
+```
+
 ## Options
 
 ```js
-repo       // required, owner/repo
+repo       // one repository, owner/repo
+owner      // or: a user or organization, polling all its repositories
+exclude    // with owner: repository names to skip, "name" or "owner/name"
 state      // default: all
 perPage    // default: 100, capped at 100
 maxPages   // default: 10
@@ -41,6 +55,15 @@ labels     // optional GitHub labels query
 tokenEnv   // env var containing token
 token      // string or { env: "GITHUB_TOKEN" }
 ```
+
+## All of an owner's repositories
+
+With `owner`, each poll lists the owner's repositories and then fetches the issues of each one, so a new repository is picked up on the next poll without a config change.
+
+- **Which repositories:** archived ones, ones with issues turned off and the ones in `exclude` are skipped. For an organization, every repository the token can see is polled. For a user, the private repositories are included when the token belongs to that user; otherwise only the public ones are.
+- **Repositories seen for the first time:** a repository that appears after the first poll, for example a new or transferred one, brings only the issues opened since the last poll, not its backlog.
+- **Errors:** a repository that fails is skipped with a warning, and the others are still polled. It is retried on the next poll.
+- **Rate limits:** each poll makes one request per repository (more for large ones), plus the listing. A token allows 5000 requests an hour, so with 50 repositories keep `intervalMs` at a minute or more.
 
 ## Deduplication
 
@@ -57,6 +80,8 @@ source.type = "github"
 type = "issue"
 state = issue.state
 ```
+
+`source.name` is the repository, `owner/repo`, also with `owner`.
 
 Observation ID:
 

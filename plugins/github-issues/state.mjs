@@ -6,7 +6,7 @@ export function shouldEmitIssueObservation({
   observation
 }) {
   const issues = checkpoint?.issues ?? {};
-  const previous = issues[observation.payload.data.number];
+  const previous = issues[issueKey(config, observation.payload)];
   const fingerprint = fingerprintIssueObservation(
     observation.payload
   );
@@ -16,6 +16,7 @@ export function shouldEmitIssueObservation({
   return {
     emit:
       !(firstRun && config.startFromNow) &&
+      !olderThanNewRepo(config, checkpoint, observation.payload) &&
       (config.emit === "new"
         ? previous === undefined
         : previous?.fingerprint !== fingerprint),
@@ -24,9 +25,31 @@ export function shouldEmitIssueObservation({
   };
 }
 
+/*
+ * A repository an owner input hasn't polled before (created, transferred
+ * or unarchived since, or failing until now) brings only the issues
+ * opened since the last poll, not its whole backlog.
+ */
+function olderThanNewRepo(config, checkpoint, payload) {
+  if (
+    !config.owner ||
+    !checkpoint?.issues ||
+    (checkpoint.repos ?? []).includes(payload.source.name)
+  ) {
+    return false;
+  }
+
+  const created = Date.parse(payload.data.createdAt ?? "");
+  const lastPolled = Date.parse(checkpoint.lastPolledAt ?? "");
+
+  return !(created > lastPolled);
+}
+
 export function nextIssueCheckpoint({
+  config = {},
   checkpoint,
   observations,
+  repos,
   now = new Date().toISOString()
 }) {
   const issues = {
@@ -36,7 +59,7 @@ export function nextIssueCheckpoint({
   for (const observation of observations) {
     const payload = observation.payload;
 
-    issues[payload.data.number] = {
+    issues[issueKey(config, payload)] = {
       fingerprint: fingerprintIssueObservation(payload),
       state: payload.state,
       updatedAt: payload.data.updatedAt ?? null,
@@ -44,10 +67,28 @@ export function nextIssueCheckpoint({
     };
   }
 
-  return {
+  const next = {
     issues,
     lastPolledAt: now
   };
+
+  if (repos) {
+    next.repos = [
+      ...new Set([...(checkpoint?.repos ?? []), ...repos])
+    ].sort();
+  }
+
+  return next;
+}
+
+/*
+ * One repository keys issues by number; an owner's repositories share
+ * the checkpoint, so their keys are "owner/name#number".
+ */
+function issueKey(config, payload) {
+  return config.owner
+    ? `${payload.source.name}#${payload.data.number}`
+    : payload.data.number;
 }
 
 export function fingerprintIssueObservation(payload) {

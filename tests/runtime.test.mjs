@@ -17,7 +17,7 @@ import { MemoryPluginStateStore } from "../src/runtime/plugin-state.mjs";
 import { createDestinationContext, createOutputEnvelope } from "../src/sdk/index.mjs";
 import { evaluateCertificate } from "../plugins/tls-certificate/check.mjs";
 import { shouldEmitCertificateObservation } from "../plugins/tls-certificate/state.mjs";
-import { fetchIssues } from "../plugins/github-issues/api.mjs";
+import { fetchIssues, fetchOwnerRepos } from "../plugins/github-issues/api.mjs";
 import { normalizeConfig as normalizeGithubConfig } from "../plugins/github-issues/config.mjs";
 import { toObservation as emailToObservation } from "../plugins/email-imap/observation.mjs";
 import { normalizeMessage as normalizeEmailMessage } from "../plugins/email-imap/imap.mjs";
@@ -1101,6 +1101,176 @@ test("github issues input paginates and defaults to all states", async () => {
   }
 });
 
+test("github issues input with owner polls every repository of the owner", async () => {
+  const originalFetch = globalThis.fetch;
+  const requested = [];
+  let repos = [
+    githubRepo("me/alpha"),
+    githubRepo("me/beta"),
+    githubRepo("me/old", { archived: true }),
+    githubRepo("me/quiet", { has_issues: false }),
+    githubRepo("me/skipped"),
+    githubRepo("other/theirs")
+  ];
+  let issues = {
+    "me/alpha": [githubIssue({ number: 1, title: "Alpha one", updatedAt: "2026-01-01T00:00:00Z" })],
+    "me/beta": [githubIssue({ number: 1, title: "Beta one", updatedAt: "2026-01-01T00:00:00Z" })],
+    "me/skipped": [githubIssue({ number: 9, title: "Skipped", updatedAt: "2026-01-01T00:00:00Z" })]
+  };
+  let failing = new Set();
+  let checkpoint;
+
+  globalThis.fetch = async (url, init) => {
+    const parsed = new URL(url);
+
+    requested.push(parsed.pathname);
+
+    const json = (() => {
+      if (parsed.pathname === "/users/me") {
+        return { login: "me", type: "User" };
+      }
+
+      if (parsed.pathname === "/user/repos") {
+        assert.equal(init.headers.authorization, "Bearer secret");
+        assert.equal(parsed.searchParams.get("affiliation"), "owner");
+        return repos;
+      }
+
+      const repo = parsed.pathname.match(/^\/repos\/(.+)\/issues$/)?.[1];
+
+      if (failing.has(repo)) {
+        return null;
+      }
+
+      return issues[repo] ?? [];
+    })();
+
+    return {
+      ok: json !== null,
+      status: json === null ? 502 : 200,
+      statusText: json === null ? "Bad Gateway" : "OK",
+      async json() {
+        return json;
+      }
+    };
+  };
+
+  const warnings = [];
+
+  async function poll() {
+    const deferred = { value: undefined };
+    const ids = [];
+
+    for await (
+      const observation of githubPlugin.inputs.issues.poll({
+        config: { owner: "me", exclude: ["skipped"], token: "secret", emit: "new", state: "open" },
+        signal: new AbortController().signal,
+        observation: createObservation,
+        logger: { warn: (message, fields) => warnings.push(fields.repo) },
+        checkpoint: {
+          async get() {
+            return checkpoint;
+          },
+          defer(value) {
+            deferred.value = value;
+          }
+        }
+      })
+    ) {
+      ids.push(observation.payload.id);
+    }
+
+    checkpoint = deferred.value;
+    return ids;
+  }
+
+  try {
+    // First poll: startFromNow records the current issues silently.
+    assert.deepEqual(await poll(), []);
+    assert.deepEqual(checkpoint.repos, ["me/alpha", "me/beta"]);
+    assert.deepEqual(Object.keys(checkpoint.issues).sort(), ["me/alpha#1", "me/beta#1"]);
+    assert.ok(!requested.some(path => /old|quiet|skipped|theirs/.test(path)));
+
+    // A new issue in a known repo, the same number in another repo, and
+    // a repository created since: its old issue stays quiet, its new one
+    // is emitted. A failing repository doesn't stop the others.
+    const later = new Date(Date.now() + 60_000).toISOString();
+
+    repos = [...repos, githubRepo("me/fresh")];
+    issues = {
+      ...issues,
+      "me/alpha": [
+        ...issues["me/alpha"],
+        githubIssue({ number: 2, title: "Alpha two", updatedAt: later })
+      ],
+      "me/beta": [
+        ...issues["me/beta"],
+        githubIssue({ number: 2, title: "Beta two", updatedAt: later })
+      ],
+      "me/fresh": [
+        githubIssue({ number: 1, title: "Fresh backlog", updatedAt: "2026-01-01T00:00:00Z" }),
+        { ...githubIssue({ number: 2, title: "Fresh new", updatedAt: later }), created_at: later }
+      ]
+    };
+    failing = new Set(["me/beta"]);
+
+    assert.deepEqual(await poll(), [
+      "github:me/alpha:issue:2",
+      "github:me/fresh:issue:2"
+    ]);
+    assert.deepEqual(warnings, ["me/beta"]);
+    assert.deepEqual(checkpoint.repos, ["me/alpha", "me/beta", "me/fresh"]);
+
+    failing = new Set();
+
+    assert.deepEqual(await poll(), ["github:me/beta:issue:2"]);
+    assert.deepEqual(await poll(), []);
+  }
+  finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("github issues input with owner lists an organization's repositories", async () => {
+  const originalFetch = globalThis.fetch;
+  const requested = [];
+
+  globalThis.fetch = async url => {
+    const parsed = new URL(url);
+
+    requested.push(`${parsed.pathname}?type=${parsed.searchParams.get("type")}`);
+
+    return {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      async json() {
+        return parsed.pathname === "/users/acme"
+          ? { login: "acme", type: "Organization" }
+          : [githubRepo("acme/site")];
+      }
+    };
+  };
+
+  try {
+    assert.deepEqual(
+      await fetchOwnerRepos(normalizeGithubConfig({ owner: "acme" })),
+      ["acme/site"]
+    );
+    assert.deepEqual(requested, ["/users/acme?type=null", "/orgs/acme/repos?type=all"]);
+  }
+  finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("github issues input needs exactly one of repo and owner", () => {
+  assert.throws(() => normalizeGithubConfig({}), /config.repo .* or config.owner/);
+  assert.throws(() => normalizeGithubConfig({ repo: "a/b", owner: "a" }), /not both/);
+  assert.throws(() => normalizeGithubConfig({ owner: "a", exclude: "b" }), /exclude must be a list/);
+  assert.deepEqual(normalizeGithubConfig({ owner: "a", exclude: ["b", "c/d"] }).exclude, ["a/b", "c/d"]);
+});
+
 test("destinations can filter by decision, route, source, and type", async () => {
   const dir = await mkdtemp(join(tmpdir(), "brainstem-destination-filters-"));
   const destinationPath = join(dir, "destination.mjs");
@@ -1180,6 +1350,17 @@ test("destinations can filter by decision, route, source, and type", async () =>
 
   assert.equal(output.trim(), "matched");
 });
+
+function githubRepo(fullName, extra = {}) {
+  return {
+    full_name: fullName,
+    owner: { login: fullName.split("/")[0] },
+    archived: false,
+    disabled: false,
+    has_issues: true,
+    ...extra
+  };
+}
 
 function githubIssue({
   number,
