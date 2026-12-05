@@ -9,8 +9,13 @@
 import { defineInputPlugin } from "@brainstem-dev/sdk";
 
 import { normalizeInputConfig, senderAllowed } from "./input-config.mjs";
-import { toMessageObservation } from "./input-observation.mjs";
 import {
+  toMessageObservation,
+  toReactionObservation
+} from "./input-observation.mjs";
+import {
+  fetchEvent,
+  isReaction,
   isReadable,
   latestEvent,
   matrixApi,
@@ -217,16 +222,56 @@ async function pollRoom(ctx, get, matrix, userId, room, cursor) {
   const label =
     await roomLabel(get, room, read.members);
 
-  const observations =
-    candidates.map(index =>
+  const observations = [];
+
+  for (const index of candidates) {
+    const event =
+      events[index];
+
+    if (isReaction(event)) {
+      // Only reactions to this account's own messages: the answer to
+      // something it said (a 👍 on its question).
+      const target =
+        await relatedEvent(get, room.roomId, events, event.content["m.relates_to"].event_id);
+
+      if (target?.sender === userId && isReadable(target)) {
+        observations.push(
+          toReactionObservation(ctx, matrix, {
+            room,
+            label,
+            event,
+            target,
+            members: read.members
+          })
+        );
+      }
+
+      continue;
+    }
+
+    const relation =
+      event.content["m.relates_to"] ?? {};
+
+    // In a thread, a reply fallback (is_falling_back) only points
+    // at the thread's latest message; it isn't an answer to it.
+    const replyId =
+      relation.is_falling_back ? null : relation["m.in_reply_to"]?.event_id;
+
+    const replyTo = typeof replyId === "string"
+      ? await relatedEvent(get, room.roomId, events, replyId)
+      : null;
+
+    observations.push(
       toMessageObservation(ctx, matrix, {
         room,
         label,
-        event: events[index],
+        event,
+        replyTo: replyTo && isReadable(replyTo) ? replyTo : null,
         context: contextBefore(events, index, matrix.context.messages),
         members: read.members
       })
     );
+  }
 
   return {
     observations,
@@ -236,11 +281,22 @@ async function pollRoom(ctx, get, matrix, userId, room, cursor) {
 
 function isCandidate(matrix, userId, event) {
   return (
-    isReadable(event) &&
-    matrix.msgtypes.includes(event.content.msgtype) &&
+    (
+      (isReadable(event) && matrix.msgtypes.includes(event.content.msgtype)) ||
+      (matrix.reactions && isReaction(event))
+    ) &&
     !(matrix.ignoreOwnMessages && event.sender === userId) &&
     senderAllowed(matrix.senders, event.sender)
   );
+}
+
+/*
+ * The event a reply or reaction points at: from the page already
+ * read, else fetched.
+ */
+async function relatedEvent(get, roomId, events, eventId) {
+  return events.find(event => event.event_id === eventId) ??
+    await fetchEvent(get, roomId, eventId);
 }
 
 /*

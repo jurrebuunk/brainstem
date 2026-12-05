@@ -4,6 +4,17 @@
 
 - **Flow page: wires show transfers, nodes show work** ([Web UI](docs/web-ui.md)): a wire moves only while an envelope is in flight on it, and stops when the next node receives it, not 30 s after the last activity. A destination running a long job is `running` with a quiet wire, and a node stops showing `running` as soon as its work finishes. The redirect wire exists only while a handoff is on its way to the core. Envelopes, retries, duplicates and refreshes are tracked one by one, so one arriving never clears its neighbour and a refresh draws what is live. The runtime sends three new telemetry events for this (`brainstem.core.received`, `brainstem.core.routed`, `brainstem.destination.skipped`) and emission ids on poll and handoff events; delivery itself is unchanged. ([#40](https://github.com/jurrebuunk/brainstem/issues/40))
 
+## 2.12.0 — 2026-12-05
+
+An agent chatting over Matrix knows which message you answer.
+
+- **Matrix input, replies** ([Matrix Input](docs/matrix-input.md#emitted-observations)): a reply names the message it answers (not a thread's reply fallback), as `<sender> (replying to <them>: "<their text>"): <body>`, and `data.replyTo` has that message. Before, only its event id was kept, so an agent took the answer as one to the newest message.
+- **Matrix input, `reactions`** ([Reactions](docs/matrix-input.md#reactions)): with `reactions: true`, an emoji reaction to one of the account's own messages is an observation (`<sender> reacted 👍 to <them>: "<their text>"`, type `message`), so a 👍 can answer the agent's question. Off by default.
+
+## 2.11.1 — 2026-12-05
+
+- **`brainstem init`** no longer installs the GitHub plugin by default for now: 2.11.0 asked npm for `@brainstem-dev/plugin-github-issues@2.11.0`, which isn't published, so `init` failed. The GitHub plugin returns to the defaults once `@brainstem-dev/plugin-github` is on npm ([#48](https://github.com/jurrebuunk/brainstem/issues/48)). The Docker image and the chart are unchanged.
+
 ## 2.11.0 — 2026-12-05
 
 GitHub pull requests become observations, so an agent can review and merge them.
