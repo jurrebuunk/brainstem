@@ -62,7 +62,7 @@ With the Helm chart, set `image.repository` and `image.tag` to that image. Every
 | --- | --- | --- | --- | --- |
 | HTTP Health | `@brainstem-dev/plugin-http-health` | yes | Poll HTTP endpoints and emit health state changes. | [HTTP Health](http-health.md) |
 | TLS Certificate | `@brainstem-dev/plugin-tls-certificate` | yes | Check TLS certificate validity and expiry. | [TLS Certificate](tls-certificate.md) |
-| GitHub Issues | `@brainstem-dev/plugin-github-issues` | yes | Poll GitHub issues and emit only new or changed ones. | [GitHub Issues](plugins/github-issues.md) |
+| GitHub | `@brainstem-dev/plugin-github` | yes | Poll GitHub issues and pull requests, of one repository or a whole owner, and emit new or changed ones. Replaces `plugin-github-issues`. | [GitHub](plugins/github.md) |
 | Log File | `@brainstem-dev/plugin-log-file` | yes | Watch a log file and emit new error lines as one bounded observation per poll. | [Log File](plugins/log-file.md) |
 | Static Observations | `@brainstem-dev/plugin-static-observations` | yes | Emit configured observations (smoke tests, demos). | [Static Observations](plugins/static-observations.md) |
 | Email IMAP | `@brainstem-dev/plugin-email-imap` | | Poll an IMAP inbox and emit new email observations. | [Email IMAP](email-imap.md) |

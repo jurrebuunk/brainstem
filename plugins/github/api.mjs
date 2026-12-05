@@ -1,11 +1,20 @@
 export async function fetchIssues(config, signal, repo = config.repo) {
+  return await fetchItems(config, signal, repo, "issues");
+}
+
+export async function fetchPullRequests(config, signal, repo = config.repo) {
+  return await fetchItems(config, signal, repo, "pulls");
+}
+
+async function fetchItems(config, signal, repo, kind) {
   const issues = [];
 
   for (let page = 1; page <= config.maxPages; page += 1) {
     const pageIssues =
-      await fetchIssuePage(
+      await fetchItemPage(
         config,
         repo,
+        kind,
         page,
         signal
       );
@@ -23,15 +32,15 @@ export async function fetchIssues(config, signal, repo = config.repo) {
 }
 
 /*
- * The "owner/name" of every repository config.owner owns that can
- * have issues: not archived, issues turned on, not in config.exclude.
+ * The "owner/name" of every repository config.owner owns: not archived,
+ * not in config.exclude and, with requireIssues, issues turned on.
  *
  * An organization lists all its repositories the token can see. For
  * a user, /users/{owner}/repos lists public ones only, so when the
  * token belongs to that user its own listing (private ones too) is
  * used instead.
  */
-export async function fetchOwnerRepos(config, signal) {
+export async function fetchOwnerRepos(config, signal, { requireIssues = true } = {}) {
   const account =
     await githubGet(
       config,
@@ -66,7 +75,7 @@ export async function fetchOwnerRepos(config, signal) {
     .filter(repo =>
       !repo.archived &&
       !repo.disabled &&
-      repo.has_issues !== false &&
+      (!requireIssues || repo.has_issues !== false) &&
       !exclude.has(repo.full_name.toLowerCase())
     )
     .map(repo => repo.full_name)
@@ -106,10 +115,10 @@ function sameLogin(a, b) {
   return typeof a === "string" && a.toLowerCase() === b.toLowerCase();
 }
 
-async function fetchIssuePage(config, repo, page, signal) {
+async function fetchItemPage(config, repo, kind, page, signal) {
   const url =
     new URL(
-      `https://api.github.com/repos/${repo}/issues`
+      `https://api.github.com/repos/${repo}/${kind}`
     );
 
   url.searchParams.set("state", config.state);
@@ -118,7 +127,8 @@ async function fetchIssuePage(config, repo, page, signal) {
   url.searchParams.set("sort", config.sort);
   url.searchParams.set("direction", config.direction);
 
-  if (config.labels) {
+  // The pulls API has no labels filter.
+  if (config.labels && kind === "issues") {
     url.searchParams.set(
       "labels",
       config.labels

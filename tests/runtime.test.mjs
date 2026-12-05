@@ -10,15 +10,16 @@ import { Brainstem, createObservation } from "../src/core/brainstem.mjs";
 import { SqliteRecordStore } from "../src/core/record-stores.mjs";
 import { BrainstemRuntime } from "../src/runtime/runtime.mjs";
 import httpHealthPlugin from "../plugins/http-health/index.mjs";
-import githubPlugin from "../plugins/github-issues/index.mjs";
+import githubPlugin from "../plugins/github/index.mjs";
 import httpJsonPlugin from "../plugins/http-json/index.mjs";
 import opencodeRunnerPlugin from "../plugins/opencode-runner/index.mjs";
 import { MemoryPluginStateStore } from "../src/runtime/plugin-state.mjs";
 import { createDestinationContext, createOutputEnvelope } from "../src/sdk/index.mjs";
 import { evaluateCertificate } from "../plugins/tls-certificate/check.mjs";
 import { shouldEmitCertificateObservation } from "../plugins/tls-certificate/state.mjs";
-import { fetchIssues, fetchOwnerRepos } from "../plugins/github-issues/api.mjs";
-import { normalizeConfig as normalizeGithubConfig } from "../plugins/github-issues/config.mjs";
+import { fetchIssues, fetchOwnerRepos } from "../plugins/github/api.mjs";
+import { normalizeConfig as normalizeGithubConfig } from "../plugins/github/config.mjs";
+import { toObservation as toIssueObservation, toPullRequestObservation } from "../plugins/github/observation.mjs";
 import { toObservation as emailToObservation } from "../plugins/email-imap/observation.mjs";
 import { normalizeMessage as normalizeEmailMessage } from "../plugins/email-imap/imap.mjs";
 
@@ -1271,6 +1272,121 @@ test("github issues input needs exactly one of repo and owner", () => {
   assert.deepEqual(normalizeGithubConfig({ owner: "a", exclude: ["b", "c/d"] }).exclude, ["a/b", "c/d"]);
 });
 
+test("github pull_requests input emits new pull requests, skipping drafts until they are ready", async () => {
+  const originalFetch = globalThis.fetch;
+  const requested = [];
+  let pulls = {
+    "me/alpha": [githubPull({ number: 3, title: "Existing" })],
+    "me/quiet": [githubPull({ number: 1, title: "Quiet repo" })]
+  };
+  let checkpoint;
+
+  globalThis.fetch = async url => {
+    const parsed = new URL(url);
+
+    requested.push(parsed.pathname);
+
+    const json =
+      parsed.pathname === "/users/me" ? { login: "me", type: "User" } :
+      parsed.pathname === "/users/me/repos" ? [githubRepo("me/alpha"), githubRepo("me/quiet", { has_issues: false })] :
+      pulls[parsed.pathname.match(/^\/repos\/(.+)\/pulls$/)?.[1]] ?? [];
+
+    return { ok: true, status: 200, statusText: "OK", async json() { return json; } };
+  };
+
+  async function poll() {
+    const deferred = { value: undefined };
+    const observations = [];
+
+    for await (
+      const observation of githubPlugin.inputs.pull_requests.poll({
+        config: { owner: "me", emit: "new", state: "open", minimumDecision: "dispatch" },
+        signal: new AbortController().signal,
+        observation: createObservation,
+        checkpoint: {
+          async get() {
+            return checkpoint;
+          },
+          defer(value) {
+            deferred.value = value;
+          }
+        }
+      })
+    ) {
+      observations.push(observation.payload);
+    }
+
+    checkpoint = deferred.value;
+    return observations;
+  }
+
+  try {
+    assert.deepEqual(await poll(), []);
+    // Repositories with issues turned off still have pull requests.
+    assert.ok(requested.includes("/repos/me/quiet/pulls"));
+    assert.ok(!requested.some(path => path.endsWith("/issues")));
+
+    pulls = {
+      ...pulls,
+      "me/alpha": [
+        ...pulls["me/alpha"],
+        githubPull({ number: 4, title: "Fix the thing", head: "fix/thing" }),
+        githubPull({ number: 5, title: "Work in progress", draft: true })
+      ]
+    };
+
+    const [pull, ...rest] = await poll();
+
+    assert.equal(rest.length, 0);
+    assert.equal(pull.id, "github:me/alpha:pull:4");
+    assert.equal(pull.type, "pull_request");
+    assert.equal(pull.state, "open");
+    assert.deepEqual(pull.facts, { minimum_decision: "dispatch" });
+    assert.equal(pull.data.head, "fix/thing");
+    assert.equal(pull.data.base, "main");
+    assert.equal(pull.data.draft, false);
+
+    // The draft is marked ready: new to the checkpoint, so emitted now.
+    pulls["me/alpha"][2] = githubPull({ number: 5, title: "Work in progress" });
+
+    assert.deepEqual((await poll()).map(p => p.data.number), [5]);
+    assert.deepEqual(await poll(), []);
+  }
+  finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("github pull request observations show merged pull requests as merged", () => {
+  const pull = toPullRequestObservation(
+    { observation: createObservation },
+    "me/alpha",
+    { ...githubPull({ number: 9, title: "Done" }), state: "closed", merged_at: "2026-01-02T00:00:00Z" }
+  );
+
+  assert.equal(pull.payload.state, "merged");
+  assert.deepEqual(pull.payload.facts, {});
+});
+
+test("github inputs take a minimumDecision floor above the security label", () => {
+  assert.throws(() => normalizeGithubConfig({ repo: "a/b", minimumDecision: "maybe" }), /minimumDecision must be one of/);
+
+  const issue = toIssueObservation(
+    { observation: createObservation },
+    "me/alpha",
+    { ...githubIssue({ number: 1, title: "Leak", updatedAt: "2026-01-01T00:00:00Z" }), labels: [{ name: "security" }] },
+    normalizeGithubConfig({ repo: "me/alpha", minimumDecision: "escalate" })
+  );
+
+  assert.deepEqual(issue.payload.facts, { minimum_decision: "escalate" });
+});
+
+test("the old github-issues package is the github plugin", async () => {
+  const { default: old } = await import("../plugins/github-issues/index.mjs");
+
+  assert.equal(old, githubPlugin);
+});
+
 test("destinations can filter by decision, route, source, and type", async () => {
   const dir = await mkdtemp(join(tmpdir(), "brainstem-destination-filters-"));
   const destinationPath = join(dir, "destination.mjs");
@@ -1359,6 +1475,25 @@ function githubRepo(fullName, extra = {}) {
     disabled: false,
     has_issues: true,
     ...extra
+  };
+}
+
+function githubPull({ number, title, draft = false, head = `branch-${number}` }) {
+  return {
+    number,
+    state: "open",
+    title,
+    body: `${title} body`,
+    draft,
+    labels: [],
+    head: { ref: head, sha: `sha${number}` },
+    base: { ref: "main" },
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    closed_at: null,
+    merged_at: null,
+    html_url: `https://github.com/me/alpha/pull/${number}`,
+    user: { login: "bob" }
   };
 }
 
