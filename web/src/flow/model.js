@@ -4,6 +4,13 @@ import {
   eventOrigin,
   eventTimestamp
 } from "../../../src/telemetry/events.mjs";
+import {
+  activityView,
+  destinationEdgeId,
+  inputEdgeId,
+  reduceFlowActivity,
+  redirectEdgeId
+} from "./transfers.js";
 
 /*
  * Flow model: what the Flow page draws, as plain data.
@@ -29,14 +36,17 @@ import {
  * (rows keyed by configured ids, independent of which core spoke
  * last). Against an older backend it falls back to the latest
  * snapshot plus the ids seen in events. Activity always comes
- * from the event stream. Counters come from `nodeTotals`
+ * from the event stream, through the transfer reducer in
+ * transfers.js: a wire is animated only while an envelope is in
+ * flight on it (or for a short pulse where a hop reports no send),
+ * a node is lit only while it works. Configured wires stay as quiet
+ * connectors; a redirect wire exists only while a handoff is in
+ * flight. Counters come from `nodeTotals`
  * (GET /api/stats `nodes`, counted in the database) when given,
  * otherwise from the events at hand. No React here, so it is unit
  * tested.
  */
-const ACTIVE_FOR_MS = 30_000;
-// A handoff animates its redirect wire this long.
-export const HANDOFF_VISIBLE_MS = 8_000;
+export { PULSE_MS, TRANSFER_STALE_MS, WORK_STALE_MS } from "./transfers.js";
 
 // Geometry, shared with the node components through node data:
 // rows have a fixed height, so handles sit at known offsets.
@@ -68,9 +78,6 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
   const resolve = createResolver(structure);
   const nodeIdsFor = event => eventNodeIds(event, resolve);
 
-  const nodeActivity = new Map();
-  const edgeActivity = new Map();
-  const nodeStatus = new Map();
   const stats = new Map();
   const handoffs = new Map();
   const inputCores = new Map();
@@ -78,19 +85,18 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
   for (const event of events) {
     try {
       const timestamp = eventTimestamp(event);
-      const activityAt = activityTimestamp(event);
 
-      for (const id of nodeIdsFor(event)) {
-        touch(stats, id, event, timestamp);
-        nodeActivity.set(id, activityAt);
-      }
+      for (const id of nodeIdsFor(event)) touch(stats, id, event, timestamp);
 
-      collectActivity(event, activityAt, { resolve, edgeActivity, nodeStatus, handoffs, inputCores });
+      collectHistory(event, { resolve, handoffs, inputCores });
     }
     catch {
       // One malformed event must not blank the flow view.
     }
   }
+
+  const cores = topology?.cores ?? [];
+  const activity = activityView(reduceFlowActivity(events, { resolve }), { now, cores });
 
   // Legacy events may name destinations the structure lacks.
   for (const id of handoffs.keys()) {
@@ -101,22 +107,27 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
 
   const inputs = [...structure.inputs.values()];
   const destinations = [...structure.destinations.values()];
-  const cores = topology?.cores ?? [];
-  const isActive = timestamp => Boolean(timestamp) && now - Date.parse(timestamp) < ACTIVE_FOR_MS;
-  const activeStatus = (id, fallback) => isActive(nodeActivity.get(id)) ? nodeStatus.get(id) ?? fallback : fallback;
-  // Dead and retrying stick until the next successful activity.
-  const destinationStatus = id => {
-    const status = nodeStatus.get(id);
-    return status === "dead" || status === "retrying" ? status : activeStatus(id, "idle");
+  /*
+   * Node status from work only: busy while a lifecycle is open,
+   * "stale" when the only open work is too old or sits on a core
+   * the registry no longer sees running (status unknown), else idle.
+   * Dead and retrying stick until the destination next completes.
+   */
+  const workStatus = (id, busy) => {
+    const node = activity.node(id);
+    if (node.working > 0) return busy;
+    return node.stale > 0 ? "stale" : "idle";
   };
+  const destinationStatus = id => {
+    const node = activity.node(id);
+    if (node.working > 0) return "running";
+    return node.failure ?? (node.stale > 0 ? "stale" : "idle");
+  };
+  const wire = id => activity.edge(id);
   // Database totals when available, else what the event window shows.
   const count = (id, field) => nodeTotals?.[id]?.[field] ?? stats.get(id)?.[field] ?? 0;
   const lastAt = id => latest(nodeTotals?.[id]?.lastAt ?? null, stats.get(id)?.lastAt ?? null);
   const handoffCount = id => nodeTotals?.[`destination:${id}`]?.handoffs ?? handoffs.get(id)?.count ?? 0;
-  const handingOff = id => {
-    const at = handoffs.get(id)?.lastAt;
-    return Boolean(at) && now - Date.parse(at) < HANDOFF_VISIBLE_MS;
-  };
 
   const items = new Map();
 
@@ -128,7 +139,7 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
       nodeType: "input",
       label: input.id,
       subtitle: [input.plugin ?? input.module, input.input ?? "default"].filter(Boolean).join("."),
-      status: activeStatus(id, "idle"),
+      status: workStatus(id, "polling"),
       meta: compactMeta({
         polls: count(id, "polls"),
         outputs: count(id, "observations"),
@@ -136,8 +147,9 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
       }),
       last: relativeTime(lastAt(id), now),
       footnote: coreId && cores.length > 1 ? `polled by ${coreId}` : null,
-      active: isActive(nodeActivity.get(id)),
-      wireActive: isActive(edgeActivity.get(inputEdgeId(input.id))),
+      active: activity.node(id).active,
+      wireActive: wire(inputEdgeId(input.id)).active,
+      wire: wire(inputEdgeId(input.id)),
       inputId: input.id
     }));
   }
@@ -146,7 +158,7 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
     nodeType: "core",
     label: cores.length > 0 ? "Core pool" : "Brainstem Core",
     subtitle: cores.length > 0 ? coreSummary(cores) : "dedupe · laya · policy · route",
-    status: coreStatus(cores, activeStatus("core", "idle")),
+    status: coreStatus(cores, workStatus("core", "deciding")),
     meta: compactMeta({
       decisions: count("core", "decisions"),
       errors: count("core", "errors"),
@@ -154,7 +166,7 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
     }),
     decisions: count("core", "decisions"),
     footnote: topology && topology.consistent === false ? "cores loaded different configs" : null,
-    active: isActive(nodeActivity.get("core")),
+    active: activity.node("core").active,
     cores
   }));
 
@@ -174,10 +186,14 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
         last: handoffTotal ? null : relativeTime(lastAt(id), now)
       }),
       last: relativeTime(lastAt(id), now),
-      active: isActive(nodeActivity.get(id)),
-      wireActive: isActive(edgeActivity.get(destinationEdgeId(destination.id))),
-      redirects: handoffTotal > 0 || handoffs.has(destination.id),
-      handingOff: handingOff(destination.id),
+      active: activity.node(id).active,
+      wireActive: wire(destinationEdgeId(destination.id)).active,
+      wire: wire(destinationEdgeId(destination.id)),
+      // Past handoffs stay in the inspector (meta, records); the
+      // redirect wire exists only while one is in flight.
+      redirects: wire(redirectEdgeId(destination.id)).active || wire(redirectEdgeId(destination.id)).stale > 0,
+      handingOff: wire(redirectEdgeId(destination.id)).active,
+      redirectWire: wire(redirectEdgeId(destination.id)),
       destinationId: destination.id
     }));
   }
@@ -277,7 +293,8 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
         sourceHandle: `out-${safeHandleId(input.id)}`,
         target: "core",
         targetHandle: "in",
-        active: row.wireActive
+        active: row.wireActive,
+        wire: row.wire
       });
     }),
     ...destinations.map(destination => {
@@ -292,15 +309,16 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
         target: groupOf.get(`destination:${destination.id}`),
         targetHandle: `in-${safeHandleId(destination.id)}`,
         active: row.wireActive,
+        wire: row.wire,
         dead: row.status === "dead"
       });
     })
   ];
 
   /*
-   * Redirects: a destination that handed observations back to the
-   * core is wired to the core's bottom along its own lane under the
-   * graph. The wire animates while a handoff is happening.
+   * Redirects: while a destination's handed-back observations are
+   * in flight to the core, it is wired to the core's bottom along
+   * its own lane under the graph. The wire goes once they arrive.
    */
   const redirecting = destinations.filter(destination => items.get(`destination:${destination.id}`).data.redirects);
   const laneTop = top + contentHeight + LANE_MARGIN;
@@ -316,11 +334,13 @@ export function buildFlowModel({ topology = null, events = [], nodeTotals = null
       targetHandle: "redirect",
       type: "redirect",
       animated: row.handingOff,
-      className: row.handingOff ? "edge-active" : "",
+      className: [row.handingOff ? "edge-active" : "", row.redirectWire.stale > 0 ? "edge-stale" : ""].filter(Boolean).join(" "),
       data: {
         item: `destination:${destination.id}`,
         kind: "redirect",
         active: row.handingOff,
+        pending: row.redirectWire.pending,
+        stale: row.redirectWire.stale,
         laneY: laneTop + index * LANE_STEP,
         label: `${destination.id} → ${coreItem.data.label}`,
         first: index === 0
@@ -376,7 +396,8 @@ export function eventNodeIds(event, resolve = createResolver(emptyStructure())) 
     if (p.scope === "destination" && destination) ids.add(`destination:${destination}`);
   }
 
-  if (kind === "brainstem.core.decision" || kind === "brainstem.core.failed") ids.add("core");
+  if (kind === "brainstem.core.decision" || kind === "brainstem.core.failed" ||
+      kind === "brainstem.core.received" || kind === "brainstem.core.routed") ids.add("core");
 
   if (kind.startsWith("brainstem.destination.") && destination) {
     ids.add(`destination:${destination}`);
@@ -490,58 +511,23 @@ function createResolver(structure) {
   };
 }
 
-function collectActivity(event, timestamp, { resolve, edgeActivity, nodeStatus, handoffs, inputCores }) {
+/*
+ * History only (inspector counters, footnotes); never drives a
+ * wire or node indicator.
+ */
+function collectHistory(event, { resolve, handoffs, inputCores }) {
   const p = event.payload ?? {};
   const kind = event.kind;
-  const origin = eventOrigin(event);
-  const inputId = resolve.input(event);
   const destinationId = resolve.destination(event);
 
-  if (kind === "brainstem.input.poll.started") {
-    nodeStatus.set(`input:${p.id}`, "polling");
-    if (eventCoreId(event)) inputCores.set(p.id, eventCoreId(event));
-  }
-
-  if (kind === "brainstem.input.observation" && inputId) {
-    edgeActivity.set(inputEdgeId(inputId), timestamp);
-  }
-
-  if (kind === "brainstem.core.decision") {
-    nodeStatus.set("core", "deciding");
-    if (inputId) edgeActivity.set(inputEdgeId(inputId), timestamp);
-
-    // A decision on a handed-off observation (also how older
-    // runtimes, without the emitted event, show a handoff).
-    if (origin?.kind === "destination" && origin.id) {
-      const current = handoffs.get(origin.id) ?? { count: 0, lastAt: null };
-      current.lastAt = latest(current.lastAt, timestamp);
-      handoffs.set(origin.id, current);
-    }
+  if (kind === "brainstem.input.poll.started" && eventCoreId(event)) {
+    inputCores.set(p.id, eventCoreId(event));
   }
 
   if (kind === "brainstem.destination.emitted" && destinationId) {
-    const current = handoffs.get(destinationId) ?? { count: 0, lastAt: null };
+    const current = handoffs.get(destinationId) ?? { count: 0 };
     current.count += Array.isArray(p.observations) ? p.observations.length : 1;
-    current.lastAt = latest(current.lastAt, timestamp);
     handoffs.set(destinationId, current);
-  }
-
-  if (kind === "brainstem.destination.running" && destinationId) {
-    nodeStatus.set(`destination:${destinationId}`, "running");
-    edgeActivity.set(destinationEdgeId(destinationId), timestamp);
-  }
-
-  if (kind === "brainstem.destination.failed" && destinationId) {
-    nodeStatus.set(`destination:${destinationId}`, p.dead ? "dead" : "retrying");
-  }
-
-  if (kind === "brainstem.output") {
-    if (inputId) edgeActivity.set(inputEdgeId(inputId), timestamp);
-    if (destinationId) {
-      edgeActivity.set(destinationEdgeId(destinationId), timestamp);
-      nodeStatus.set(`destination:${destinationId}`, "running");
-    }
-    nodeStatus.set("core", "deciding");
   }
 }
 
@@ -605,8 +591,9 @@ function shortPluginName(plugin) {
   return plugin.replace(/^@brainstem\//, "");
 }
 
-function graphEdge({ id, item, kind, source, sourceHandle, target, targetHandle, active, dead = false }) {
+function graphEdge({ id, item, kind, source, sourceHandle, target, targetHandle, active, wire, dead = false }) {
   const color = dead ? COLORS.dead : active ? COLORS[kind] : COLORS.idle;
+  const stale = !active && wire.stale > 0;
 
   return {
     id,
@@ -616,31 +603,21 @@ function graphEdge({ id, item, kind, source, sourceHandle, target, targetHandle,
     targetHandle,
     animated: active,
     type: "default",
-    className: [active ? "edge-active" : "", dead ? "edge-dead" : ""].filter(Boolean).join(" "),
+    className: [active ? "edge-active" : "", stale ? "edge-stale" : "", dead ? "edge-dead" : ""].filter(Boolean).join(" "),
     style: {
       stroke: color,
       strokeWidth: active ? 2 : 1.5,
       ...(dead ? { strokeDasharray: "5 5" } : {})
     },
-    data: { item, kind, active, dead, color: dead ? COLORS.dead : COLORS[kind] }
+    // pending: envelopes in flight; stale: sent long ago, never received.
+    data: { item, kind, active, pending: wire.pending, stale: wire.stale, dead, color: dead ? COLORS.dead : COLORS[kind] }
   };
 }
 
 function latest(a, b) {
   if (!a) return b;
+  if (!b) return a;
   return Date.parse(b) > Date.parse(a) ? b : a;
-}
-
-function inputEdgeId(id) {
-  return `edge-input-${id}`;
-}
-
-function destinationEdgeId(id) {
-  return `edge-destination-${id}`;
-}
-
-function redirectEdgeId(id) {
-  return `edge-redirect-${id}`;
 }
 
 function safeHandleId(value) {
@@ -668,12 +645,6 @@ function touch(stats, nodeId, event, timestamp) {
   if (String(event.kind ?? "").includes("failed")) current.errors += 1;
   current.lastAt = timestamp;
   stats.set(nodeId, current);
-}
-
-function activityTimestamp(event) {
-  // Receive time for live highlights: payload timestamps can describe
-  // the observed object and be much older than ingestion.
-  return event.receivedAt ?? event.payload?.timestamp ?? new Date().toISOString();
 }
 
 function compactMeta(items) {

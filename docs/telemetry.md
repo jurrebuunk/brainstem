@@ -69,13 +69,19 @@ Runtime lifecycle:
 Inputs:
 
 - `brainstem.input.loaded`
-- `brainstem.input.poll.started`
+- `brainstem.input.poll.started`: one per poll attempt, with its own `pollId` and `attempt` (a retry is a new attempt with a new `pollId`).
 - `brainstem.input.observation`
-- `brainstem.input.poll.completed`
+- `brainstem.input.poll.completed`: with `emissions` (`observationId`, `emissionId`), the envelopes the poll queued for a core. `brainstem.input.observation` carries the same `emissionId`.
+- `brainstem.input.poll.failed`: sent for every failed attempt, with its `pollId`, `attempt`, `attempts` and `dead` (no attempts left), plus `retryInMs` while it will be retried.
+- `brainstem.input.poll.cancelled`: the attempt was aborted (the core stopping, or a lost lease); nothing was committed.
+
+Every `poll.started` ends with exactly one of `.completed`, `.failed` or `.cancelled` carrying the same `pollId`. Older runtimes sent one `.failed` without a `pollId` after the last retry and nothing for the earlier attempts.
 
 Core:
 
-- `brainstem.core.decision`
+- `brainstem.core.received`: a core took an envelope off the decide queue, with `emissionId`, `origin` and `attempt`. Pairs with the send (`input.poll.completed` or `destination.emitted`) by `emissionId`.
+- `brainstem.core.decision`: carries `emissionId` and `attempt` too.
+- `brainstem.core.routed`: the deliveries a decision queued, one `{ destinationId, deliveryKey }` per destination. Pairs with `destination.running` (or `.skipped`) by `deliveryKey`.
 - `brainstem.core.failed`: a decide job failed. `dead: true` means out of attempts; otherwise `retryInMs` says when it runs again.
 
 Destinations:
@@ -83,10 +89,13 @@ Destinations:
 - `brainstem.destination.loaded`
 - `brainstem.destination.running`
 - `brainstem.destination.completed`
+- `brainstem.destination.skipped`: the delivery had already been made (idempotency key seen), so nothing runs.
 - `brainstem.destination.failed`: a delivery attempt failed, with `attempt`, `attempts`, `dead` and `retryInMs`
-- `brainstem.destination.emitted`: a delivery handed observations back to the core (`ctx.emit`), with `destinationId`, `observationId` (the delivered observation), `observations` (the emitted ids) and `depth`. Emitted only once the delivery has committed.
+- `brainstem.destination.emitted`: a delivery handed observations back to the core (`ctx.emit`), with `destinationId`, `observationId` (the delivered observation), `observations` (the emitted ids), `emissions` (`observationId`, `emissionId`, matched by `core.received`) and `depth`. Emitted only once the delivery has committed.
 
 Destination events carry `deliveryKey` (the idempotency key) and `destinationId`. Each delivery attempt emits its own `running` event, so a retried delivery shows up more than once.
+
+The Flow page pairs these sends and receipts (`web/src/flow/transfers.js`) to animate a wire only while an envelope is in flight on it, and drives node status from the lifecycle events alone.
 
 Plugins:
 

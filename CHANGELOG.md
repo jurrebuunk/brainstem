@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Flow page: wires show transfers, nodes show work** ([Web UI](docs/web-ui.md)): a wire moves only while an envelope is in flight on it, and stops when the next node receives it, not 30 s after the last activity. A destination running a long job is `running` with a quiet wire, and a node stops showing `running` as soon as its work finishes. The redirect wire exists only while a handoff is on its way to the core. Envelopes, retries, duplicates and refreshes are tracked one by one, so one arriving never clears its neighbour and a refresh draws what is live. The runtime sends three new telemetry events for this (`brainstem.core.received`, `brainstem.core.routed`, `brainstem.destination.skipped`) and emission ids on poll and handoff events; delivery itself is unchanged. ([#40](https://github.com/jurrebuunk/brainstem/issues/40))
+
 ## 2.12.0 — 2026-12-05
 
 An agent chatting over Matrix knows which message you answer.
