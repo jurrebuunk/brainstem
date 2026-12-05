@@ -3,12 +3,14 @@ import { matrixGet } from "./client.mjs";
 /*
  * Lazy-loaded members give the senders' display names; encrypted
  * events are fetched only to count them (they can't be read).
+ * Reactions are read for config.reactions.
  */
 const MESSAGES_FILTER = JSON.stringify({
   lazy_load_members: true,
   types: [
     "m.room.message",
-    "m.room.encrypted"
+    "m.room.encrypted",
+    "m.reaction"
   ]
 });
 
@@ -251,6 +253,23 @@ export async function latestEvent(get, roomId) {
 }
 
 /*
+ * One event by id (the message a reply or reaction points at), or
+ * null when it can't be read.
+ */
+export async function fetchEvent(get, roomId, eventId) {
+  try {
+    return await get(`/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`);
+  }
+  catch (error) {
+    if (error.status === 403 || error.status === 404) {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+/*
  * A display label for the room: its name, else its canonical alias,
  * else "DM with <user>" for a direct room, else its id.
  */
@@ -301,5 +320,20 @@ export function isReadable(event) {
     event.type === "m.room.message" &&
     typeof event.content?.body === "string" &&
     event.content?.["m.relates_to"]?.rel_type !== "m.replace"
+  );
+}
+
+/*
+ * An emoji reaction (m.annotation) on another event.
+ */
+export function isReaction(event) {
+  const relation =
+    event.content?.["m.relates_to"];
+
+  return (
+    event.type === "m.reaction" &&
+    relation?.rel_type === "m.annotation" &&
+    typeof relation.event_id === "string" &&
+    typeof relation.key === "string"
   );
 }

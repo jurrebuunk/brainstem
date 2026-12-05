@@ -4,7 +4,9 @@ import { minimumDecisionFor } from "./input-config.mjs";
  * One observation per Matrix message.
  *
  *   title    "Message from <sender> in <room>"
- *   message  "<sender>: <body>", after the earlier messages when
+ *   message  "<sender>: <body>", or for a reply
+ *            "<sender> (replying to <them>: "<their text>"): <body>",
+ *            after the earlier messages when
  *            context.mode is "decision" (the decision reads title,
  *            message and data)
  *   data     the message itself: room, sender, body, ids, link
@@ -16,6 +18,7 @@ export function toMessageObservation(ctx, matrix, {
   room,
   label,
   event,
+  replyTo = null,
   context,
   members
 }) {
@@ -31,8 +34,12 @@ export function toMessageObservation(ctx, matrix, {
   const relation =
     event.content["m.relates_to"] ?? {};
 
-  const line =
-    `${senderName}: ${body}`;
+  const replied =
+    replyTo ? quoted(replyTo, members, matrix.maxBodyLength) : null;
+
+  const line = replied
+    ? `${senderName} (replying to ${replied.senderName}: "${replied.quote}"): ${body}`
+    : `${senderName}: ${body}`;
 
   const contextEntries =
     context.map(entry => contextEntry(entry, members, matrix.maxBodyLength));
@@ -97,11 +104,116 @@ export function toMessageObservation(ctx, matrix, {
           : null,
       inReplyTo:
         relation["m.in_reply_to"]?.event_id ?? null,
+      ...(replied ? { replyTo: replied.entry } : {}),
       url:
         `https://matrix.to/#/${encodeURIComponent(room.roomId)}/${encodeURIComponent(event.event_id)}`
     }
   });
 }
+
+/*
+ * A reaction to one of this account's messages, as a message
+ * observation ("<sender> reacted 👍 to <them>: "<their text>"") so
+ * the same routes take it. data.eventId is the message reacted to,
+ * so an answer goes there; data.reaction has the emoji and the
+ * reaction's own event.
+ */
+export function toReactionObservation(ctx, matrix, {
+  room,
+  label,
+  event,
+  target,
+  members
+}) {
+  const sender =
+    event.sender;
+
+  const senderName =
+    members.get(sender) ?? sender;
+
+  const { key } =
+    event.content["m.relates_to"];
+
+  const reacted =
+    quoted(target, members, matrix.maxBodyLength);
+
+  const facts = {};
+
+  const minimum =
+    minimumDecisionFor(matrix.minimumDecision, key);
+
+  if (minimum) {
+    facts.minimum_decision = minimum;
+  }
+
+  const targetRelation =
+    target.content["m.relates_to"] ?? {};
+
+  return ctx.observation({
+    id: `matrix:${room.roomId}:reaction:${event.event_id}`,
+
+    source: {
+      type: "matrix",
+      name: room.roomId
+    },
+
+    type: "message",
+    state: "new",
+
+    timestamp:
+      new Date(event.origin_server_ts).toISOString(),
+
+    title:
+      `Reaction from ${senderName} in ${label}`,
+
+    message:
+      `${senderName} reacted ${key} to ${reacted.senderName}: "${reacted.quote}"`,
+
+    facts,
+
+    data: {
+      roomId: room.roomId,
+      roomName: label,
+      direct: room.direct,
+      eventId: target.event_id,
+      sender,
+      senderName,
+      msgtype: "m.reaction",
+      body: key,
+      sentAt: new Date(event.origin_server_ts).toISOString(),
+      threadId:
+        targetRelation.rel_type === "m.thread"
+          ? targetRelation.event_id
+          : null,
+      inReplyTo: target.event_id,
+      replyTo: reacted.entry,
+      reaction: {
+        key,
+        eventId: event.event_id
+      },
+      url:
+        `https://matrix.to/#/${encodeURIComponent(room.roomId)}/${encodeURIComponent(target.event_id)}`
+    }
+  });
+}
+
+/*
+ * The message answered (replied or reacted to): its entry, and a
+ * quote of it for the observation message.
+ */
+function quoted(event, members, maxBodyLength) {
+  const entry =
+    contextEntry(event, members, maxBodyLength);
+
+  return {
+    entry,
+    senderName: entry.senderName,
+    // One line: the observation message is one line per message.
+    quote: truncate(entry.body.replace(/\s+/g, " "), QUOTE_LENGTH)
+  };
+}
+
+const QUOTE_LENGTH = 300;
 
 function contextEntry(event, members, maxBodyLength) {
   return {

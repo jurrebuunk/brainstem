@@ -46,6 +46,10 @@ function homeserver({
       }
       if (rest === "state/m.room.name") return room.name ? ok({ name: room.name }) : notFound();
       if (rest.startsWith("state/")) return notFound();
+      if (rest.startsWith("event/")) {
+        const event = [...(room.older ?? []), ...room.events].find(candidate => candidate.event_id === rest.slice("event/".length));
+        return event ? ok(event) : notFound();
+      }
 
       if (rest === "messages") {
         const limit = Number(searchParams.get("limit"));
@@ -315,6 +319,89 @@ test("skips edits, redactions, other msgtypes and strips reply fallbacks", async
   assert.deepEqual(withImages.observations.map(observation => observation.payload.data.body), ["[m.image] cat.png"]);
 });
 
+function reaction(id, sender, eventId, key) {
+  ts += 1_000;
+
+  return {
+    type: "m.reaction",
+    event_id: `$${id}`,
+    sender,
+    origin_server_ts: ts,
+    content: { "m.relates_to": { rel_type: "m.annotation", event_id: eventId, key } }
+  };
+}
+
+test("a reply carries the message it answers, read from the page or fetched", async () => {
+  const room = opsRoom([]);
+  const question = message("q", BOT, "Quick one:\n\nShall I merge brainstem#50?");
+  room.older = [message("old", BOT, "Deploy finished")];
+  room.events.push(question, message("later", BOT, "Something else"));
+  const server = homeserver({ rooms: { [OPS]: room } });
+  const checkpoint = { rooms: { [OPS]: { eventId: "$later", ts: room.events.at(-1).origin_server_ts } } };
+
+  room.events.push(
+    message("yes", "@alice:test", "> <@bot:test> Shall I merge?\n\nyes go ahead", {
+      "m.relates_to": { "m.in_reply_to": { event_id: "$q" } }
+    }),
+    message("thx", "@alice:test", "thanks", {
+      "m.relates_to": { "m.in_reply_to": { event_id: "$old" } }
+    }),
+    message("lost", "@alice:test", "what?", {
+      "m.relates_to": { "m.in_reply_to": { event_id: "$missing" } }
+    })
+  );
+
+  const { observations } = await poll(server, {}, checkpoint);
+  const payloads = observations.map(observation => observation.payload);
+
+  assert.equal(payloads[0].message, 'Alice (replying to Bot: "Quick one: Shall I merge brainstem#50?"): yes go ahead');
+  assert.equal(payloads[0].data.inReplyTo, "$q");
+  assert.equal(payloads[0].data.replyTo.eventId, "$q");
+  assert.equal(payloads[0].data.replyTo.senderName, "Bot");
+  assert.equal(payloads[1].message, 'Alice (replying to Bot: "Deploy finished"): thanks');
+  assert.ok(server.calls.includes(`/rooms/${OPS}/event/$old`));
+  assert.equal(payloads[2].message, "Alice: what?");
+  assert.equal(payloads[2].data.replyTo, undefined);
+});
+
+test("reactions: off by default; with reactions: true, those to its own messages are observed", async () => {
+  const room = opsRoom([
+    message("q", BOT, "Shall I merge brainstem#50?"),
+    message("a", "@bob:test", "lunch?")
+  ]);
+  const server = homeserver({ rooms: { [OPS]: room } });
+  const checkpoint = { rooms: { [OPS]: { eventId: "$a", ts: room.events.at(-1).origin_server_ts } } };
+
+  room.events.push(
+    reaction("r1", "@alice:test", "$q", "👍"),
+    reaction("r2", "@alice:test", "$a", "😂"),
+    reaction("r3", BOT, "$a", "👀"),
+    reaction("r4", "@eve:evil", "$q", "👎")
+  );
+
+  const off = await poll(server, {}, checkpoint);
+  assert.equal(off.observations.length, 0);
+  assert.equal(off.checkpoint.rooms[OPS].eventId, "$r4");
+
+  const { observations } = await poll(server, {
+    reactions: true,
+    senders: { deny: ["@eve:evil"] },
+    minimumDecision: "dispatch"
+  }, checkpoint);
+  const payloads = observations.map(observation => observation.payload);
+
+  assert.equal(payloads.length, 1);
+  assert.equal(payloads[0].id, `matrix:${OPS}:reaction:$r1`);
+  assert.equal(payloads[0].type, "message");
+  assert.equal(payloads[0].title, "Reaction from Alice in Ops");
+  assert.equal(payloads[0].message, 'Alice reacted 👍 to Bot: "Shall I merge brainstem#50?"');
+  assert.equal(payloads[0].data.eventId, "$q");
+  assert.equal(payloads[0].data.msgtype, "m.reaction");
+  assert.equal(payloads[0].data.body, "👍");
+  assert.deepEqual(payloads[0].data.reaction, { key: "👍", eventId: "$r1" });
+  assert.equal(payloads[0].facts.minimum_decision, "dispatch");
+});
+
 test("dms resolve through m.direct, then two-member rooms; aliases resolve", async () => {
   const dmAlice = "!dm-alice:test";
   const dmBob = "!dm-bob:test";
@@ -402,6 +489,11 @@ test("minimumDecision.except leaves acknowledgements without a floor", async () 
 });
 
 test("config validation", () => {
+  assert.throws(
+    () => normalizeInputConfig(config({ reactions: "yes" })),
+    /config.reactions must be true or false/
+  );
+
   const base = { homeserver: "https://matrix.test", accessToken: "secret" };
 
   assert.throws(() => normalizeInputConfig(base), /requires config.rooms or config.dms/);
