@@ -19,7 +19,9 @@ import { eventCoreId, eventOrigin, eventTimestamp } from "../../../src/telemetry
  * A failed attempt that will be retried settles and starts the next
  * attempt, so a retry is a new transfer. Never settled by job
  * completion: a destination can run for an hour after it received
- * its delivery, and its wire is quiet for that hour.
+ * its delivery, and its wire is quiet for that hour. A settled
+ * transfer keeps its wire moving for WIRE_LINGER_MS, so hops that
+ * land within milliseconds are still seen.
  *
  * Work is what a node is doing, from worker lifecycle events only:
  *   input  polling   input.poll.started   -> .completed / .failed / .cancelled
@@ -44,6 +46,9 @@ import { eventCoreId, eventOrigin, eventTimestamp } from "../../../src/telemetry
 
 // A one-shot pulse (instantaneous hop or lifecycle tick) shows this long.
 export const PULSE_MS = 2_500;
+// A wire keeps moving this long after its transfer lands, so a hop
+// that settles within milliseconds is still visible.
+export const WIRE_LINGER_MS = 1_500;
 // A transfer pending this long without a receipt is drawn as stale,
 // not as moving: its receipt was probably lost (telemetry is
 // best-effort) or the queue is stuck.
@@ -70,6 +75,7 @@ export function emptyFlowActivity() {
     work: new Map(),        // "envelope" -> Map attempt -> { node, at, coreId }
     workMarks: new Map(),
     edgePulses: new Map(),  // edgeId -> latest pulse timestamp
+    edgeLanded: new Map(),  // edgeId -> latest settle of a known transfer
     nodePulses: new Map(),  // nodeId -> latest pulse timestamp
     failures: new Map()     // destination node id -> "dead" | "retrying"
   };
@@ -147,7 +153,7 @@ function applyEvent(state, event, resolve) {
       pulse(state.nodePulses, "core", at);
       if (p.emissionId) {
         // Received is implied; covers a lost receipt event.
-        settleTransfer(state, `decide:${p.emissionId}`, attempt);
+        settleTransfer(state, `decide:${p.emissionId}`, attempt, at);
         closeWork(state, `decide:${p.emissionId}`, attempt);
       }
       else {
@@ -159,7 +165,7 @@ function applyEvent(state, event, resolve) {
     case "brainstem.core.failed":
       pulse(state.nodePulses, "core", at);
       if (p.emissionId) {
-        settleTransfer(state, `decide:${p.emissionId}`, attempt);
+        settleTransfer(state, `decide:${p.emissionId}`, attempt, at);
         closeWork(state, `decide:${p.emissionId}`, attempt);
         // Back on the queue: the retry is a new transfer.
         if (!p.dead) startTransfer(state, `decide:${p.emissionId}`, attempt + 1, decideEdge(), at);
@@ -218,7 +224,7 @@ function applyEvent(state, event, resolve) {
   if (kind === "brainstem.destination.completed") {
     pulse(state.nodePulses, node, at);
     if (envelope) {
-      settleTransfer(state, envelope, attempt);
+      settleTransfer(state, envelope, attempt, at);
       closeWork(state, envelope, attempt);
     }
     state.failures.delete(node);
@@ -229,7 +235,7 @@ function applyEvent(state, event, resolve) {
     pulse(state.nodePulses, node, at);
     state.failures.set(node, p.dead ? "dead" : "retrying");
     if (envelope) {
-      settleTransfer(state, envelope, attempt);
+      settleTransfer(state, envelope, attempt, at);
       closeWork(state, envelope, attempt);
       if (!p.dead) startTransfer(state, envelope, attempt + 1, edge, at);
     }
@@ -276,18 +282,21 @@ function receiveTransfer(state, envelope, attempt, edge, at) {
   const settled = (state.transferMarks.get(envelope) ?? 0) >= attempt;
 
   if (!known && !settled) pulse(state.edgePulses, edge, at);
-  settleTransfer(state, envelope, attempt);
+  settleTransfer(state, envelope, attempt, at);
 }
 
 // Settles this attempt and any earlier one of the same envelope.
-function settleTransfer(state, envelope, attempt) {
+// A settled transfer leaves its wire moving for WIRE_LINGER_MS.
+function settleTransfer(state, envelope, attempt, at) {
   state.transferMarks.set(envelope, Math.max(state.transferMarks.get(envelope) ?? 0, attempt));
 
   const attempts = state.transfers.get(envelope);
   if (!attempts) return;
 
-  for (const key of [...attempts.keys()]) {
-    if (key <= attempt) attempts.delete(key);
+  for (const [key, transfer] of [...attempts]) {
+    if (key > attempt) continue;
+    pulse(state.edgeLanded, transfer.edge, at);
+    attempts.delete(key);
   }
   if (attempts.size === 0) state.transfers.delete(envelope);
 }
@@ -367,6 +376,10 @@ export function activityView(state, { now = Date.now(), cores = [] } = {}) {
 
   for (const [id, at] of state.edgePulses) {
     if (pulsing(at)) edge(id).pulse = true;
+  }
+
+  for (const [id, at] of state.edgeLanded) {
+    if (Boolean(at) && age(at) < WIRE_LINGER_MS) edge(id).pulse = true;
   }
 
   for (const attempts of state.work.values()) {
