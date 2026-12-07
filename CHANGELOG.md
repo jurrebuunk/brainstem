@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.12.2 — 2026-12-07
 
 - **Flow page, easier to follow** ([Web UI](docs/web-ui.md)): a wire keeps moving for 1.5 s after its envelope lands, so hops that take milliseconds are still visible. A polling input or running destination row is tinted, gets an accent bar and a bold label, and pulses (unless reduced motion is on), not only its status dot.
 
