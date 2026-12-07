@@ -1,6 +1,6 @@
 {
   "name": "@brainstem-dev/plugin-github-issues",
-  "version": "2.12.1",
+  "version": "2.12.2",
   "private": true,
   "description": "Deprecated: use @brainstem-dev/plugin-github. Same plugin under its old name.",
   "type": "module",
@@ -23,7 +23,7 @@
     "api": 2
   },
   "dependencies": {
-    "@brainstem-dev/plugin-github": "2.12.1"
+    "@brainstem-dev/plugin-github": "2.12.2"
   },
   "peerDependencies": {
     "@brainstem-dev/sdk": "^2.1.0"
