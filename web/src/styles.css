@@ -630,6 +630,49 @@ pre,
 .plugin-destination .plugin-row.is-selected { box-shadow: inset 2px 0 0 var(--bs-destination); }
 .plugin-destination .plugin-row.status-dead.is-selected { box-shadow: inset 2px 0 0 var(--bs-dead); }
 
+/* A row whose input is polling or whose destination is running: tinted,
+   with an accent bar, so the work shows beyond the status dot. */
+.plugin-input .plugin-row { --bs-row-accent: var(--bs-input); }
+.plugin-destination .plugin-row { --bs-row-accent: var(--bs-destination); }
+
+.plugin-row.status-polling,
+.plugin-row.status-running {
+  background: color-mix(in srgb, var(--bs-row-accent) 16%, transparent);
+  box-shadow: inset 3px 0 0 var(--bs-row-accent);
+}
+
+.plugin-row.status-polling .plugin-row-label,
+.plugin-row.status-running .plugin-row-label {
+  font-weight: 600;
+}
+
+.plugin-row.status-polling .status-dot,
+.plugin-row.status-running .status-dot {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bs-row-accent) 30%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .plugin-row.status-polling,
+  .plugin-row.status-running {
+    animation: bs-row-working 1.6s ease-in-out infinite;
+  }
+
+  .plugin-row.status-polling .status-dot,
+  .plugin-row.status-running .status-dot {
+    animation: bs-dot-working 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes bs-row-working {
+  0%, 100% { background: color-mix(in srgb, var(--bs-row-accent) 10%, transparent); }
+  50% { background: color-mix(in srgb, var(--bs-row-accent) 24%, transparent); }
+}
+
+@keyframes bs-dot-working {
+  0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--bs-row-accent) 35%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--bs-row-accent) 0%, transparent); }
+}
+
 .plugin-row:focus-visible,
 .core-node:focus-visible {
   outline: 2px solid var(--fw-focus);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PULSE_MS, TRANSFER_STALE_MS, buildFlowModel } from "../web/src/flow/model.js";
+import { PULSE_MS, TRANSFER_STALE_MS, WIRE_LINGER_MS, buildFlowModel } from "../web/src/flow/model.js";
 
 /*
  * Issue #40: wires show transfers, nodes show work. Every hop type
@@ -11,6 +11,8 @@ import { PULSE_MS, TRANSFER_STALE_MS, buildFlowModel } from "../web/src/flow/mod
 
 const T0 = Date.parse("2026-12-01T12:00:00.000Z");
 const at = seconds => new Date(T0 + seconds * 1000).toISOString();
+// Just past the linger a settled transfer leaves on its wire.
+const LANDED = WIRE_LINGER_MS / 1000 + 0.1;
 
 const topology = {
   cores: [{ id: "core-a", status: "running" }],
@@ -76,7 +78,7 @@ test("input -> core: the wire moves from send to receipt, not while the core dec
   assert.equal(item(sent, "core").status, "idle", "the core has not got it yet");
 
   events.push(received("e1", 12));
-  const deciding = model(events, 13);
+  const deciding = model(events, 12 + LANDED);
   assert.equal(wire(deciding, INPUT).animated, false, "received: the wire is quiet");
   assert.equal(item(deciding, "core").status, "deciding", "the core works without an active wire");
   assert.equal(item(deciding, "core").active, true);
@@ -99,7 +101,7 @@ test("core -> destination: receipt followed by a long job keeps the wire quiet a
   assert.equal(item(model(events, 3), "destination:triage").status, "idle");
 
   events.push(destination("running", "triage", "k-triage", 5));
-  for (const seconds of [5.1, 60, 30 * 60]) {
+  for (const seconds of [5 + LANDED, 60, 30 * 60]) {
     const m = model(events, seconds);
     assert.equal(wire(m, TRIAGE).animated, false, `received; still quiet at ${seconds}s`);
     assert.equal(item(m, "destination:triage").status, "running");
@@ -110,6 +112,17 @@ test("core -> destination: receipt followed by a long job keeps the wire quiet a
   assert.equal(item(finished, "destination:triage").status, "idle", "finished: not running, no recency tail");
   assert.equal(item(finished, "destination:triage").active, false);
   assert.equal(wire(finished, TRIAGE).animated, false);
+});
+
+test("a landed transfer keeps its wire moving briefly, then it goes quiet", () => {
+  const events = [...poll("p1", [["o1", "e1"]], 10), received("e1", 10.05)];
+
+  const landed = model(events, 10.5);
+  assert.equal(wire(landed, INPUT).animated, true, "settled within milliseconds, still visible");
+  assert.equal(wire(landed, INPUT).data.pending, 0, "nothing is in flight");
+
+  assert.equal(wire(model(events, 10.05 + LANDED), INPUT).animated, false, "quiet after the linger");
+  assert.equal(wire(model(events, 3600), INPUT).animated, false, "replayed history shows no linger");
 });
 
 test("destination -> core: the redirect wire exists only while a handoff is in flight", () => {
@@ -146,7 +159,7 @@ test("simultaneous envelopes on one hop: settling one does not clear its neighbo
   assert.equal(wire(m, INPUT).data.pending, 1);
 
   events.push(received("e2", 2));
-  m = model(events, 2.5);
+  m = model(events, 2 + LANDED);
   assert.equal(wire(m, INPUT).animated, false);
 
   // Two deliveries of different observations to one destination.
@@ -178,7 +191,7 @@ test("retry: a failed attempt settles, the retry is a new transfer; a dead job l
   assert.equal(item(m, "destination:ops-room").status, "retrying");
 
   events.push(destination("running", "ops-room", "k-ops", 7, { attempt: 2 }));
-  m = model(events, 8);
+  m = model(events, 7 + LANDED);
   assert.equal(wire(m, OPS).animated, false);
   assert.equal(item(m, "destination:ops-room").status, "running");
 
@@ -192,7 +205,7 @@ test("retry: a failed attempt settles, the retry is a new transfer; a dead job l
   const decide = [...poll("p1", [["o1", "e1"]], 0), received("e1", 1), decideFailed("e1", 2)];
   assert.equal(wire(model(decide, 3), INPUT).animated, true, "retry in flight");
   decide.push(received("e1", 5, { attempt: 2 }));
-  assert.equal(wire(model(decide, 6), INPUT).animated, false);
+  assert.equal(wire(model(decide, 5 + LANDED), INPUT).animated, false);
   decide.push(decideFailed("e1", 6, { attempt: 2, dead: true }));
   assert.equal(wire(model(decide, 7), INPUT).animated, false, "dead: nothing in flight");
   assert.equal(item(model(decide, 7), "core").status, "idle");

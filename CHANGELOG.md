@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Flow page, easier to follow** ([Web UI](docs/web-ui.md)): a wire keeps moving for 1.5 s after its envelope lands, so hops that take milliseconds are still visible. A polling input or running destination row is tinted, gets an accent bar and a bold label, and pulses (unless reduced motion is on), not only its status dot.
+
 ## 2.12.1 — 2026-12-07
 
 - **Flow page: wires show transfers, nodes show work** ([Web UI](docs/web-ui.md)): a wire moves only while an envelope is in flight on it, and stops when the next node receives it, not 30 s after the last activity. A destination running a long job is `running` with a quiet wire, and a node stops showing `running` as soon as its work finishes. The redirect wire exists only while a handoff is on its way to the core. Envelopes, retries, duplicates and refreshes are tracked one by one, so one arriving never clears its neighbour and a refresh draws what is live. The runtime sends three new telemetry events for this (`brainstem.core.received`, `brainstem.core.routed`, `brainstem.destination.skipped`) and emission ids on poll and handoff events; delivery itself is unchanged. ([#40](https://github.com/jurrebuunk/brainstem/issues/40))

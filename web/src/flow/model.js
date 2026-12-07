@@ -46,7 +46,7 @@ import {
  * otherwise from the events at hand. No React here, so it is unit
  * tested.
  */
-export { PULSE_MS, TRANSFER_STALE_MS, WORK_STALE_MS } from "./transfers.js";
+export { PULSE_MS, TRANSFER_STALE_MS, WIRE_LINGER_MS, WORK_STALE_MS } from "./transfers.js";
 
 // Geometry, shared with the node components through node data:
 // rows have a fixed height, so handles sit at known offsets.
