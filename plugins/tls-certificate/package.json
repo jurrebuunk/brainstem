@@ -1,6 +1,6 @@
 {
   "name": "@brainstem-dev/plugin-tls-certificate",
-  "version": "2.12.2",
+  "version": "2.13.0",
   "description": "Brainstem input plugin: Watch TLS certificates and report upcoming expiry.",
   "type": "module",
   "main": "index.mjs",

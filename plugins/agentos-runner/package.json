@@ -1,6 +1,6 @@
 {
   "name": "@brainstem-dev/plugin-agentos-runner",
-  "version": "2.12.2",
+  "version": "2.13.0",
   "description": "Brainstem destination plugin: Run small bounded agent tasks in an agentOS VM (log triage, issue summaries).",
   "type": "module",
   "main": "index.mjs",

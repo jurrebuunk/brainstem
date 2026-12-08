@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.13.0 — 2026-12-08
 
 - **Matrix input, `markRead`** ([Read receipts](docs/matrix-input.md#read-receipts)): marks what a poll fetched as read, so the sender sees in Element that Brainstem picked their message up instead of it staying unread until the agent answers. `true` or `"public"` sends a normal read receipt, `"private"` one that only the account's own clients see. Off by default. ([#62](https://github.com/jurrebuunk/brainstem/issues/62))
 - **Input SDK, `ctx.checkpoint.afterCommit(fn)`** ([Input plugins](docs/input-plugins.md#checkpoints)): runs `fn` once the poll's observations and checkpoint are stored, never after a failed poll. Errors in it are logged and don't fail the poll.
