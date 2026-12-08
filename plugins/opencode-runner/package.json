@@ -1,6 +1,6 @@
 {
   "name": "@brainstem-dev/plugin-opencode-runner",
-  "version": "2.12.2",
+  "version": "2.13.0",
   "description": "Brainstem destination plugin: Start an opencode session for a decision (a coding agent).",
   "type": "module",
   "main": "index.mjs",
