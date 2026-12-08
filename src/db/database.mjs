@@ -76,6 +76,12 @@ export async function openDatabase({ url, pool = {} } = {}) {
     // pool; unhandled, that would crash the process. The pool
     // replaces the connection on the next query.
     pgPool.on("error", () => {});
+    // pg-pool only listens for errors on idle clients. A connection
+    // dropped while checked out (mid-query or mid-transaction) emits
+    // 'error' on the client with no listener and kills the process;
+    // the query itself already rejects, and the pool discards the
+    // client on release.
+    pgPool.on("connect", client => client.on("error", () => {}));
     dialect = new PostgresDialect({ pool: pgPool });
   }
 

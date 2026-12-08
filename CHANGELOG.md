@@ -4,6 +4,7 @@
 
 - **Matrix input, `markRead`** ([Read receipts](docs/matrix-input.md#read-receipts)): marks what a poll fetched as read, so the sender sees in Element that Brainstem picked their message up instead of it staying unread until the agent answers. `true` or `"public"` sends a normal read receipt, `"private"` one that only the account's own clients see. Off by default. ([#62](https://github.com/jurrebuunk/brainstem/issues/62))
 - **Input SDK, `ctx.checkpoint.afterCommit(fn)`** ([Input plugins](docs/input-plugins.md#checkpoints)): runs `fn` once the poll's observations and checkpoint are stored, never after a failed poll. Errors in it are logged and don't fail the poll.
+- **Postgres: a connection lost mid-query no longer crashes the process.** A connection that dropped while in use (a failover or network blip during a query or transaction) raised an unhandled `error` event and took the core or API down; now only that query fails and is retried, and the pool reconnects. This made the chaos tests' failover scenario flaky.
 
 ## 2.12.2 — 2026-12-07
 
