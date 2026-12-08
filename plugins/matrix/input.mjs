@@ -8,6 +8,7 @@
  */
 import { defineInputPlugin } from "@brainstem-dev/sdk";
 
+import { sendReadReceipt } from "./client.mjs";
 import { normalizeInputConfig, senderAllowed } from "./input-config.mjs";
 import {
   toMessageObservation,
@@ -58,6 +59,9 @@ export default defineInputPlugin({
         let lastError = null;
         let emitted = 0;
 
+        // Per room, the event to mark read once this poll commits.
+        const receipts = [];
+
         for (const { room, error } of failures) {
           failed += 1;
           lastError = error;
@@ -102,6 +106,13 @@ export default defineInputPlugin({
           if (result.cursor) {
             cursors[room.roomId] = result.cursor;
           }
+
+          if (matrix.markRead && result.readUpTo) {
+            receipts.push({
+              roomId: room.roomId,
+              eventId: result.readUpTo
+            });
+          }
         }
 
         // Some rooms failing is logged; all of them failing fails
@@ -123,6 +134,10 @@ export default defineInputPlugin({
         ctx.checkpoint.defer({
           rooms: cursors
         });
+
+        if (receipts.length > 0) {
+          markRead(ctx, matrix, receipts);
+        }
       }
     }
   }
@@ -212,10 +227,19 @@ async function pollRoom(ctx, get, matrix, userId, room, cursor) {
       ? cursorOf(events.at(-1))
       : cursor;
 
+  // The newest event this poll took in (up to the cursor, so
+  // messages left for the next poll stay unread), including ones
+  // the input doesn't emit: own messages, other senders, reactions.
+  const readUpTo =
+    fresh.length > 0 && next?.eventId && next.eventId !== cursor?.eventId
+      ? next.eventId
+      : null;
+
   if (candidates.length === 0) {
     return {
       observations: [],
-      cursor: next
+      cursor: next,
+      readUpTo
     };
   }
 
@@ -275,8 +299,56 @@ async function pollRoom(ctx, get, matrix, userId, room, cursor) {
 
   return {
     observations,
-    cursor: next
+    cursor: next,
+    readUpTo
   };
+}
+
+/*
+ * Read receipts (config.markRead) are sent only after the runtime
+ * has stored this poll's observations and checkpoint, so a poll that
+ * fails is never marked read. A receipt that fails is a warning, not
+ * a failed poll; the next poll that fetches something marks the
+ * newest event again, which covers the earlier ones too.
+ */
+function markRead(ctx, matrix, receipts) {
+  if (typeof ctx.checkpoint.afterCommit !== "function") {
+    ctx.logger.warn?.(
+      "matrix input markRead needs a Brainstem runtime with checkpoint.afterCommit; no read receipts sent",
+      {
+        rooms: receipts.length
+      }
+    );
+
+    return;
+  }
+
+  ctx.checkpoint.afterCommit(async () => {
+    for (const { roomId, eventId } of receipts) {
+      try {
+        await sendReadReceipt({
+          homeserver: matrix.homeserver,
+          token: matrix.token,
+          roomId,
+          eventId,
+          receiptType: matrix.markRead,
+          signal: ctx.signal,
+          timeoutMs: matrix.timeoutMs
+        });
+      }
+      catch (error) {
+        ctx.logger.warn?.(
+          "matrix read receipt could not be sent",
+          {
+            roomId,
+            eventId,
+            receiptType: matrix.markRead,
+            error: error.message
+          }
+        );
+      }
+    }
+  });
 }
 
 function isCandidate(matrix, userId, event) {

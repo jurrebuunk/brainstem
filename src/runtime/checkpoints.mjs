@@ -335,6 +335,7 @@ export function createDeferredCheckpoint({
 }) {
   let pending = false;
   let pendingValue;
+  const afterCommit = [];
 
   return {
     api: {
@@ -347,11 +348,43 @@ export function createDeferredCheckpoint({
 
         pending = true;
         pendingValue = clone(value);
+      },
+
+      /*
+       * fn runs once this poll's observations and checkpoint are
+       * committed, and not at all when the poll fails or is
+       * cancelled. Its errors are logged; they never fail the poll.
+       */
+      afterCommit(fn) {
+        if (typeof fn !== "function") {
+          throw new TypeError(
+            "checkpoint.afterCommit requires a function"
+          );
+        }
+
+        afterCommit.push(fn);
       }
     },
 
     get pending() {
       return pending;
+    },
+
+    async runAfterCommit({ logger, fields = {} } = {}) {
+      for (const fn of afterCommit.splice(0)) {
+        try {
+          await fn();
+        }
+        catch (error) {
+          logger?.warn?.(
+            "input afterCommit callback failed",
+            {
+              ...fields,
+              error: error?.message ?? String(error)
+            }
+          );
+        }
+      }
     },
 
     async commit({ executor } = {}) {

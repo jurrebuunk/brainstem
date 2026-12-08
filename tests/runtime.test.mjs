@@ -108,6 +108,56 @@ test("processing failures keep the observation queued and still commit the check
   assert.ok(job.runAt > Date.now());
 });
 
+test("checkpoint.afterCommit runs after the checkpoint is stored, and its errors don't fail the poll", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "brainstem-after-commit-"));
+  const pluginPath = join(dir, "after-commit-plugin.mjs");
+  const checkpointPath = join(dir, "checkpoints.json");
+  const seenPath = join(dir, "seen.json");
+
+  await writeFile(pluginPath, afterCommitPluginSource({ checkpointPath, seenPath }));
+
+  const runtime = new BrainstemRuntime({
+    brainstem: fakeBrainstem(),
+    config: checkpointConfig(checkpointPath),
+    logger: silentLogger,
+    plugins: [{ id: "after-commit-input", module: pluginPath }]
+  });
+
+  await runtime.runOnce();
+
+  // The first callback saw the committed checkpoint; the second
+  // threw, and the poll still completed.
+  assert.deepEqual(
+    JSON.parse(await readFile(seenPath, "utf8")),
+    { "after-commit-input": { count: 1 } }
+  );
+  assert.deepEqual(
+    JSON.parse(await readFile(checkpointPath, "utf8")),
+    { "after-commit-input": { count: 1 } }
+  );
+});
+
+test("checkpoint.afterCommit does not run when the poll fails", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "brainstem-after-commit-fail-"));
+  const pluginPath = join(dir, "after-commit-plugin.mjs");
+  const checkpointPath = join(dir, "checkpoints.json");
+  const seenPath = join(dir, "seen.json");
+
+  await writeFile(pluginPath, afterCommitPluginSource({ checkpointPath, seenPath, fail: true }));
+
+  const runtime = new BrainstemRuntime({
+    brainstem: fakeBrainstem(),
+    config: checkpointConfig(checkpointPath),
+    logger: silentLogger,
+    plugins: [{ id: "after-commit-input", module: pluginPath }]
+  });
+
+  await runtime.runOnce().catch(() => {});
+
+  assert.equal(existsSync(seenPath), false);
+  assert.equal(existsSync(checkpointPath), false);
+});
+
 test("sqlite core records are reused after restart", async () => {
   const dir = await mkdtemp(join(tmpdir(), "brainstem-records-"));
   const databasePath = join(dir, "records.sqlite");
@@ -1671,6 +1721,44 @@ export default {
         });
 
         ctx.checkpoint.defer({ count: count + 1 });
+      }
+    }
+  }
+};
+`;
+}
+
+function afterCommitPluginSource({ checkpointPath, seenPath, fail = false }) {
+  return `
+import { readFile, writeFile } from "node:fs/promises";
+
+export default {
+  apiVersion: "brainstem.input/v1",
+  name: "after-commit-test",
+  inputs: {
+    default: {
+      mode: "poll",
+      async *poll(ctx) {
+        yield ctx.observation({
+          id: "after-commit:test:1",
+          source: { type: "after-commit", name: "test" },
+          type: "item",
+          state: "new",
+          title: "Item",
+          message: "An item"
+        });
+
+        ctx.checkpoint.defer({ count: 1 });
+        ctx.checkpoint.afterCommit(async () => {
+          await writeFile(${JSON.stringify(seenPath)}, await readFile(${JSON.stringify(checkpointPath)}, "utf8"));
+        });
+        ctx.checkpoint.afterCommit(() => {
+          throw new Error("receipt failed");
+        });
+
+        if (${fail}) {
+          throw new Error("poll failed");
+        }
       }
     }
   }

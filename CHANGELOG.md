@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Matrix input, `markRead`** ([Read receipts](docs/matrix-input.md#read-receipts)): marks what a poll fetched as read, so the sender sees in Element that Brainstem picked their message up instead of it staying unread until the agent answers. `true` or `"public"` sends a normal read receipt, `"private"` one that only the account's own clients see. Off by default. ([#62](https://github.com/jurrebuunk/brainstem/issues/62))
+- **Input SDK, `ctx.checkpoint.afterCommit(fn)`** ([Input plugins](docs/input-plugins.md#checkpoints)): runs `fn` once the poll's observations and checkpoint are stored, never after a failed poll. Errors in it are logged and don't fail the poll.
+
 ## 2.12.2 — 2026-12-07
 
 - **Flow page, easier to follow** ([Web UI](docs/web-ui.md)): a wire keeps moving for 1.5 s after its envelope lands, so hops that take milliseconds are still visible. A polling input or running destination row is tinted, gets an accent bar and a bold label, and pulses (unless reduced motion is on), not only its status dot.

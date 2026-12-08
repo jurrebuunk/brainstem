@@ -17,14 +17,27 @@ function homeserver({
   rooms = {},
   direct = null,
   aliases = {},
-  forbidden = []
+  forbidden = [],
+  receiptStatus = []
 } = {}) {
   const calls = [];
+  const receipts = [];
 
-  async function fetch(url) {
+  async function fetch(url, init = {}) {
     const { pathname, searchParams } = new URL(url);
     const path = decodeURIComponent(pathname.replace("/_matrix/client/v3", ""));
     calls.push(path);
+
+    // POST /rooms/{roomId}/receipt/{type}/{eventId}; receiptStatus
+    // answers the next receipts with these statuses (429, 403, ...).
+    const receiptMatch = /^\/rooms\/([^/]+)\/receipt\/([^/]+)\/(.+)$/.exec(path);
+    if (receiptMatch && init.method === "POST") {
+      const [, roomId, type, eventId] = receiptMatch;
+      const status = receiptStatus.shift() ?? 200;
+      receipts.push({ roomId, type, eventId, body: JSON.parse(init.body), status });
+      if (status === 429) return response(429, "Too Many Requests", { errcode: "M_LIMIT_EXCEEDED", error: "slow down", retry_after_ms: 1 });
+      return status === 200 ? ok({}) : error(status, "M_FORBIDDEN");
+    }
 
     const roomMatch = /^\/rooms\/([^/]+)\/(.+)$/.exec(path);
 
@@ -75,7 +88,7 @@ function homeserver({
     return notFound();
   }
 
-  return { fetch, calls };
+  return { fetch, calls, receipts };
 }
 
 function ok(json) {
@@ -493,11 +506,160 @@ test("minimumDecision.except leaves acknowledgements without a floor", async () 
   );
 });
 
+test("markRead: off by default, no receipts", async () => {
+  const room = opsRoom([message("old", "@alice:test", "history")]);
+  const server = homeserver({ rooms: { [OPS]: room } });
+
+  const first = await poll(server);
+  room.events.push(message("n1", "@alice:test", "hello"));
+  const second = await poll(server, {}, first.checkpoint);
+
+  assert.equal(second.observations.length, 1);
+  assert.deepEqual(server.receipts, []);
+});
+
+test("markRead: one receipt per room per poll, for the newest event, also when it isn't emitted", async () => {
+  const other = "!other:test";
+  const room = opsRoom([message("old", "@alice:test", "history")]);
+  const otherRoom = opsRoom([message("o0", "@bob:test", "before")]);
+  const server = homeserver({ rooms: { [OPS]: room, [other]: otherRoom } });
+  const options = { rooms: [OPS, other], markRead: true };
+
+  // startFromNow: the first poll fetches nothing new, so it marks nothing.
+  const first = await poll(server, options);
+  assert.deepEqual(server.receipts, []);
+
+  room.events.push(
+    message("a1", "@alice:test", "first"),
+    message("a2", "@alice:test", "second"),
+    message("own", BOT, "my own message")
+  );
+  otherRoom.events.push(
+    message("o1", "@eve:evil", "denied sender"),
+    reaction("r1", "@bob:test", "$o0", "👍")
+  );
+
+  const second = await poll(server, { ...options, senders: { deny: ["@eve:evil"] } }, first.checkpoint);
+
+  assert.deepEqual(
+    second.observations.map(observation => observation.payload.data.body),
+    ["first", "second"]
+  );
+  assert.deepEqual(
+    server.receipts.map(({ roomId, type, eventId, body }) => ({ roomId, type, eventId, body })),
+    [
+      { roomId: OPS, type: "m.read", eventId: "$own", body: {} },
+      { roomId: other, type: "m.read", eventId: "$r1", body: {} }
+    ]
+  );
+
+  // Nothing new: no receipts.
+  await poll(server, options, second.checkpoint);
+  assert.equal(server.receipts.length, 2);
+});
+
+test("markRead: \"private\" sends m.read.private; messages left for the next poll stay unread", async () => {
+  const room = opsRoom([message("old", "@alice:test", "history")]);
+  const server = homeserver({ rooms: { [OPS]: room } });
+  const options = { markRead: "private", maxMessages: 2 };
+
+  const first = await poll(server, options);
+
+  room.events.push(
+    message("m1", "@alice:test", "one"),
+    message("m2", "@alice:test", "two"),
+    message("m3", "@alice:test", "three")
+  );
+
+  const second = await poll(server, options, first.checkpoint);
+  assert.equal(second.observations.length, 2);
+  assert.deepEqual(server.receipts.map(({ type, eventId }) => [type, eventId]), [["m.read.private", "$m2"]]);
+
+  const third = await poll(server, options, second.checkpoint);
+  assert.equal(third.observations.length, 1);
+  assert.deepEqual(server.receipts.map(({ eventId }) => eventId), ["$m2", "$m3"]);
+});
+
+test("markRead: a receipt that fails is a warning, never a failed poll", async () => {
+  const room = opsRoom([message("old", "@alice:test", "history")]);
+  const server = homeserver({ rooms: { [OPS]: room }, receiptStatus: [403] });
+
+  const first = await poll(server, { markRead: true });
+  room.events.push(message("n1", "@alice:test", "hello"));
+
+  const second = await poll(server, { markRead: true }, first.checkpoint);
+  assert.equal(second.observations.length, 1);
+  assert.equal(second.checkpoint.rooms[OPS].eventId, "$n1");
+  assert.equal(server.receipts.length, 1);
+  assert.ok(second.logs.some(entry =>
+    entry.level === "warn" &&
+    entry.message === "matrix read receipt could not be sent" &&
+    /403/.test(entry.fields.error)
+  ));
+
+  // The next poll that fetches something marks the newest event again.
+  room.events.push(message("n2", "@alice:test", "again"));
+  await poll(server, { markRead: true }, second.checkpoint);
+  assert.deepEqual(server.receipts.map(({ eventId, status }) => [eventId, status]), [["$n1", 403], ["$n2", 200]]);
+});
+
+test("markRead: a rate-limited receipt is retried after retry_after_ms", async () => {
+  const room = opsRoom([message("old", "@alice:test", "history")]);
+  const server = homeserver({ rooms: { [OPS]: room }, receiptStatus: [429] });
+
+  const first = await poll(server, { markRead: true });
+  room.events.push(message("n1", "@alice:test", "hello"));
+
+  const second = await poll(server, { markRead: true }, first.checkpoint);
+  assert.equal(second.observations.length, 1);
+  assert.deepEqual(server.receipts.map(({ eventId, status }) => [eventId, status]), [["$n1", 429], ["$n1", 200]]);
+  assert.equal(second.logs.filter(entry => entry.level === "warn").length, 0);
+});
+
+test("markRead: no receipt when the poll fails", async () => {
+  const room = opsRoom([message("old", "@alice:test", "history")]);
+  const server = homeserver({ rooms: { [OPS]: room } });
+
+  const first = await poll(server, { markRead: true });
+  room.events.push(message("n1", "@alice:test", "hello"));
+
+  const failing = {
+    ...matrixInput,
+    inputs: {
+      messages: {
+        ...matrixInput.inputs.messages,
+        async *poll(ctx) {
+          yield* matrixInput.inputs.messages.poll(ctx);
+          throw new Error("commit failed");
+        }
+      }
+    }
+  };
+
+  await assert.rejects(
+    withFetch(server.fetch, () =>
+      runInput(failing, { input: "messages", config: config({ markRead: true }), checkpoint: first.checkpoint })
+    ),
+    /commit failed/
+  );
+  assert.deepEqual(server.receipts, []);
+});
+
 test("config validation", () => {
   assert.throws(
     () => normalizeInputConfig(config({ reactions: "yes" })),
     /config.reactions must be true or false/
   );
+
+  assert.throws(
+    () => normalizeInputConfig(config({ markRead: "yes" })),
+    /config.markRead must be true, false, "public" or "private"/
+  );
+  assert.equal(normalizeInputConfig(config()).markRead, null);
+  assert.equal(normalizeInputConfig(config({ markRead: false })).markRead, null);
+  assert.equal(normalizeInputConfig(config({ markRead: true })).markRead, "m.read");
+  assert.equal(normalizeInputConfig(config({ markRead: "public" })).markRead, "m.read");
+  assert.equal(normalizeInputConfig(config({ markRead: "private" })).markRead, "m.read.private");
 
   const base = { homeserver: "https://matrix.test", accessToken: "secret" };
 

@@ -85,6 +85,9 @@ export function normalizeInputConfig(config) {
     );
   }
 
+  const markRead =
+    normalizeMarkRead(config.markRead);
+
   return {
     homeserver,
     token,
@@ -96,6 +99,7 @@ export function normalizeInputConfig(config) {
     reactions: config.reactions ?? false,
     context: normalizeContext(config.context ?? {}),
     startFromNow: config.startFromNow ?? true,
+    markRead,
     maxMessages,
     maxBodyLength,
     pageSize,
@@ -103,6 +107,33 @@ export function normalizeInputConfig(config) {
     timeoutMs,
     minimumDecision: normalizeMinimumDecision(config.minimumDecision)
   };
+}
+
+/*
+ * markRead: false (default) sends no read receipts.
+ * markRead: true or "public" sends m.read: everyone in the room
+ * sees that the account read up to there.
+ * markRead: "private" sends m.read.private: only the account's own
+ * clients clear their unread count.
+ *
+ * Normalized to the receipt type, or null.
+ */
+function normalizeMarkRead(value) {
+  if (value === undefined || value === null || value === false) {
+    return null;
+  }
+
+  if (value === true || value === "public") {
+    return "m.read";
+  }
+
+  if (value === "private") {
+    return "m.read.private";
+  }
+
+  throw new Error(
+    "Matrix input config.markRead must be true, false, \"public\" or \"private\""
+  );
 }
 
 /*

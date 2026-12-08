@@ -65,6 +65,9 @@ context.mode       // "decision" (default) or "output"
                    // `context: 5` is short for { messages: 5 }
 
 startFromNow       // default: true; don't emit history on the first poll
+markRead           // default: false; true or "public" sends a read receipt for
+                   // what each poll fetched, "private" a private one
+                   // (see Read receipts)
 maxMessages        // default: 20 per room per poll; the rest follow next poll
 maxBodyLength      // default: 2000 characters per message body
 minimumDecision    // optional floor: "queue", "dispatch", "escalate",
@@ -187,6 +190,30 @@ data = {
   url         // matrix.to link to the message reacted to
 }
 ```
+
+## Read receipts
+
+With `markRead`, the input marks a room read up to the newest event each poll fetched, so the sender sees that Brainstem picked their message up, instead of it staying unread until an agent answers.
+
+```js
+config: {
+  dms: ["@jurre:buunk.org"],
+  markRead: true
+}
+```
+
+| Value | Receipt | Who sees it |
+| --- | --- | --- |
+| `false` (default) | none | |
+| `true` or `"public"` | `m.read` | everyone in the room: Element shows the account's avatar under the message |
+| `"private"` | `m.read.private` | only the account's own clients, which clear their unread count |
+
+- **What's marked:** the newest event the poll took in, including ones the input doesn't emit (its own messages, filtered senders, reactions), so the room doesn't stay unread because of them. When more than `maxMessages` are new, only up to the last one emitted is marked; the rest are marked by the poll that emits them.
+- **When:** after the runtime has stored the poll's observations and checkpoint. A poll that fails marks nothing. A poll that fetched nothing new sends no receipt, and the first poll with `startFromNow: true` doesn't mark the history it skips.
+- **Failures:** a receipt is retried on 429 (after `retry_after_ms`), 5xx and network errors, up to 3 attempts. One that still fails (or gets 403) is logged as a warning and never fails the poll. The next poll that fetches something marks its newest event, which covers the earlier ones too.
+- **Token:** the same access token as for reading. Receipts need no extra permission; the account must be joined to the room.
+
+`markRead` needs a Brainstem runtime with `ctx.checkpoint.afterCommit` (this release and later). Under an older runtime the input logs a warning and sends no receipts.
 
 ## Checkpoints
 
