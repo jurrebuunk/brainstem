@@ -33,6 +33,9 @@ import {
  * One poll. Resolves to the emitted observations (validated like
  * the runtime does), the checkpoint after the poll (the deferred one
  * if the input set it, else the one passed in), and the plugin's logs.
+ * Callbacks registered with ctx.checkpoint.afterCommit run after a
+ * poll that completes, as the runtime runs them after its commit;
+ * their errors are logged as warnings.
  */
 export async function runInput(plugin, {
   input = "default",
@@ -51,6 +54,7 @@ export async function runInput(plugin, {
   const logs = createTestLogger();
   let deferred = false;
   let next;
+  const afterCommit = [];
 
   const ctx = createInputContext({
     config,
@@ -64,6 +68,10 @@ export async function runInput(plugin, {
         if (value === undefined) throw new TypeError("checkpoint cannot be undefined");
         deferred = true;
         next = clone(value);
+      },
+      afterCommit(fn) {
+        if (typeof fn !== "function") throw new TypeError("checkpoint.afterCommit requires a function");
+        afterCommit.push(fn);
       }
     },
     stateStore: state,
@@ -76,6 +84,15 @@ export async function runInput(plugin, {
   const observations = [];
   for await (const observation of toAsyncIterable(definition.poll(ctx))) {
     observations.push(assertObservation(observation));
+  }
+
+  for (const fn of afterCommit) {
+    try {
+      await fn();
+    }
+    catch (error) {
+      logs.logger.warn("input afterCommit callback failed", { error: error?.message ?? String(error) });
+    }
   }
 
   return {

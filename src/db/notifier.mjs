@@ -194,6 +194,8 @@ class PostgresNotifier extends LocalNotifier {
         keepAlive: true
       });
       this.sender.on("error", () => {});
+      // Also for a checked-out client (see openDatabase).
+      this.sender.on("connect", client => client.on("error", () => {}));
     }
 
     return this.sender;

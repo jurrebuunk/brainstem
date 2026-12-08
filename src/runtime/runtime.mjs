@@ -1791,6 +1791,18 @@ export class BrainstemRuntime {
       await checkpoint.commit();
     }
 
+    // Side effects that may only follow a commit (a Matrix read
+    // receipt); their failures are logged, never fail the poll.
+    await checkpoint.runAfterCommit({
+      logger: this.logger,
+      fields: {
+        id: checkpointKey,
+        plugin: plugin.name,
+        input: inputName,
+        pollId
+      }
+    });
+
     span.setAttributes({
       "brainstem.poll.id": pollId,
       "brainstem.poll.observations": jobs.length

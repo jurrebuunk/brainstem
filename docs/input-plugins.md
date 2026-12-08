@@ -115,6 +115,16 @@ ctx.checkpoint.defer({
 
 If a plugin supports `startFromNow`, the first poll should checkpoint current source state without emitting it.
 
+For a side effect that may only happen once the poll is stored, such as acknowledging messages at the source, register a callback:
+
+```js
+ctx.checkpoint.afterCommit(async () => {
+  await acknowledge(items);
+});
+```
+
+The runtime runs it after the observations and checkpoint are committed, and not at all when the poll fails or is cancelled. Errors in it are logged as warnings and don't fail the poll, so make it safe to repeat on a later poll. `runInput` from `@brainstem-dev/sdk/testing` runs these callbacks after a poll that completes.
+
 Checkpoint values must be JSON-only. Use `null` to clear a checkpoint.
 
 Use stable input IDs so checkpoint ownership survives config reordering:
